@@ -1,6 +1,6 @@
 # Test on a separate USB drive
 
-[Overview](../README.md) · [简体中文](USB.zh-CN.md) · [Build and diagnostics](S2.md)
+[Overview](../README.md) · [简体中文](USB.zh-CN.md) · [Build and diagnostics](S2.md) · [S3 USB trial](S3.md)
 
 This is a **wireless-only change** for a Surface Pro 6 that can already boot Tahoe 26.7.5. The driver calls private macOS interfaces. The Darwin range below is a loader filter. Only **25G450** was tested. A different software update may have a different interface.
 
@@ -52,7 +52,7 @@ ocvalidate "/path/to/EFI/OC/config.plist"
 bash tools/check
 ```
 
-3. Check `S2 marker  1`, the Wi-Fi interface and IPv4 route. The test machine reported `en2`. The number is assigned locally. VPNs, IPv6-only networks and additional adapters can change the route output.
+3. Check `Driver  S2`, the Wi-Fi interface and IPv4 route. The test machine reported `en2`. The number is assigned locally. VPNs, IPv6-only networks and additional adapters can change the route output.
 4. Verify `Marvell USB 1286:204c  1`, `BlueToolFixup  1`, `Bluetooth  on` and `USB transport  1`. With this plugin, System Information can label the controller `THIRD_PARTY_DONGLE`. Inspect the USB device ID too. Pair the headphones, leave the Bluetooth pane, try local audio and then online video. Check reconnect after returning the earbuds to the case.
 5. Check input, battery, a complete shutdown and a second cold boot from the USB. Verify Wi-Fi rejoins without the separate app. Keep this USB for testing. No step automatically promotes it to the internal EFI.
 

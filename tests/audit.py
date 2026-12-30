@@ -47,19 +47,31 @@ def main(root):
         )
         return hashlib.sha256(info).hexdigest()
 
-    def run(expected):
+    def run(expected, variant="S2"):
         (root / "config.plist").write_bytes(plistlib.dumps(cfg))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            assert audit.audit(root) == expected
+            assert audit.audit(root, variant) == expected
         assert "REDACT_ME" not in out.getvalue()
 
     add("Lilu", "Lilu", audit.LILU, "1.7.2")
     meta = add("SP6W2", "AirportMarvell", audit.S2, "1.1.0")
     add("BlueToolFixup", "BlueToolFixup", audit.FIX, "2.7.2")
     exe = hashlib.sha256(b"synthetic").hexdigest()
-    with patch.multiple(audit, INFO_SHA=meta, KEXT_SHA=exe, BT_SHA=exe):
+    with patch.multiple(
+        audit, INFO_SHA=meta, KEXT_SHA=exe, BT_SHA=exe, S3_INFO_SHA=meta, S3_KEXT_SHA=exe
+    ):
         run(True)
+        run(False, "S3")
+        add("SP6W3", "AirportMarvell", audit.S2, "1.1.0")
+        run(False, "S3")
+        entries[1]["Enabled"] = False
+        run(True, "S3")
+        run(False)
+        (kexts / "SP6W3.kext/Contents/MacOS/AirportMarvell").write_bytes(b"changed")
+        run(False, "S3")
+        entries.pop()
+        entries[1]["Enabled"] = True
         entries.append(entries[1])
         run(False)
         entries.pop()
@@ -82,7 +94,7 @@ def main(root):
             pass
         else:
             raise AssertionError("Unexpected path accepted")
-    print("Eight offline OC comparison cases passed.")
+    print("13 offline OC comparison cases passed.")
 
 
 if __name__ == "__main__":

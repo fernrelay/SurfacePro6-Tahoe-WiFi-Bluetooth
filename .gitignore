@@ -10,6 +10,7 @@
 !/sources.lock.json
 !/docs/*.md
 !/patches/S2.patch
+!/patches/S3.patch
 !/tools/*.py
 !/tools/check
 !/tests/*.py

@@ -55,7 +55,7 @@ int main(){
         timeout=30,
     )
     subprocess.run(["./iface"], check=True, cwd=p, timeout=12)
-    print("S2: 1024 helper-pair tests passed under ASan/UBSan.")
+    print("1024 helper-pair tests passed under ASan/UBSan.")
 
 
 if __name__ == "__main__":

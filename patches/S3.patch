@@ -1,0 +1,792 @@
+--- a/AirportMarvell/AirportMarvellSkywalkInterface.hpp
++++ b/AirportMarvell/AirportMarvellSkywalkInterface.hpp
+@@ -484,6 +484,14 @@
+     uint32_t sp6Requests = 0, sp6Sweeps = 0, sp6Results = 0, sp6Done = 0;
+     uint32_t sp6Joins = 0, sp6Matches = 0, sp6Links = 0, sp6ReadyCount = 0;
+     uint32_t sp6Dropped = 0;
++    // Gate-owned diagnostics. Never publish a network name, address or key.
++    uint32_t sp6TrafficReads = 0, sp6Leaves = 0, sp6Late = 0, sp6Aborts = 0;
++    uint32_t sp6Timeouts = 0, sp6Failures = 0, sp6Same = 0, sp6Switch = 0;
++    uint32_t sp6Down = 0, sp6Samples = 0, sp6Reports = 0, sp6Reads = 0;
++    uint32_t sp6ScanSeq = 0, sp6ScanId = 0, sp6Background = 0;
++    uint32_t sp6LastEpoch = 0, sp6LastTotal = 0;
++    uint64_t sp6LastMs = 0, sp6UpMs = 0, sp6DeadlineMs = 0;
++    void sp6Record(uint32_t cause, const char *key, uint32_t &count);
+     void sp6HandleGated(int code, void *data);
+ };
+ 
+@@ -491,3 +499,5 @@
+ #endif /* AirportMarvellSkywalkInterface_hpp */
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/AirportMarvell/WCL/WCL.cpp
++++ b/AirportMarvell/WCL/WCL.cpp
+@@ -78,7 +78,7 @@
+ 
+ bool AirportMarvellSkywalkInterface::initWCL()
+ {
+-    instance->setProperty("SP6.WCL.build", "S2");
++    instance->setProperty("SP6.WCL.build", "S3");
+     scanPending = scanCompleted = joinPending = assocNotified = false;
+     portAuthorized = firstBeaconNotified = wclBssValid = wclLinkIndicated = false;
+     wclStopping = false;
+@@ -119,6 +119,10 @@
+     auto self = static_cast<AirportMarvellSkywalkInterface *>(arg);
+     self->portAuthorized = false;
+     self->updateWCLLinkQuality(true);
++    if (self->sp6ScanId) {
++        if (auto hw = self->instance->marvell()) hw->sp6EndRefresh(self->sp6ScanId);
++        self->sp6ScanId = 0;
++    }
+     self->wclStopping = true;
+     return kIOReturnSuccess;
+ }
+@@ -195,9 +199,13 @@
+         }
+         case 1: return self->beginWCLJoin(static_cast<apple80211AssocCandidates *>(a2));
+         case 2: return self->abortWCLJoin();
+-        case 3: return self->leaveWCLNetwork();
++        case 3:
++            self->sp6Record(1, "SP6.S3.leave", self->sp6Leaves);
++            return self->leaveWCLNetwork();
+         case 6: return self->copyWCLExtendedBss(a2);
+         case 7:
++            if ((++self->sp6Reads & 7u) == 1)
++                self->instance->setProperty("SP6.S3.beaconQueries", self->sp6Reads, 32);
+             if (!a2 || !self->wclBssValid || !self->wclAssociatedBeacons)
+                 return kIOReturnNotReady;
+             memcpy(a2, self->wclBeaconInfo, sizeof(self->wclBeaconInfo));
+@@ -276,13 +284,19 @@
+     memcpy(ic->ic_wcl_scan_channels, scan.channels, sizeof(scan.channels));
+     scanSource->setTimeoutMS(20000);
+     if (ic->ic_state == IEEE80211_S_RUN) {
+-        ieee80211_begin_cache_bgscan(&ic->ic_if);
+-        if (!(ic->ic_flags & IEEE80211_F_BGSCAN)) {
++        auto hw = instance->marvell();
++        if (!++sp6ScanSeq) ++sp6ScanSeq;
++        sp6ScanId = sp6ScanSeq;
++        if (!hw || !hw->sp6BeginRefresh(sp6ScanId)) {
++            sp6ScanId = 0;
+             scanPending = false;
+             ic->ic_wcl_scan_requested = false;
+             scanSource->cancelTimeout();
+             return kIOReturnBusy;
+         }
++        instance->setProperty("SP6.S3.background", ++sp6Background, 32);
++        // Return a bounded answer if the service thread remains busy.
++        scanSource->setTimeoutMS(8000);
+     } else {
+         auto hw = instance->marvell();
+         if (!hw || !hw->sp6RequestScan()) {
+@@ -300,6 +314,10 @@
+ {
+     if (!scanPending)
+         return;
++    if (sp6ScanId) {
++        if (auto hw = instance->marvell()) hw->sp6EndRefresh(sp6ScanId);
++        sp6ScanId = 0;
++    }
+     scanPending = false;
+     scanCompleted = false;
+     scanSource->cancelTimeout();
+@@ -433,6 +451,23 @@
+     return startWCLJoin(join);
+ }
+ 
++static uint64_t sp6ClockMs()
++{
++    uint64_t stamp;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &stamp);
++    return stamp / 1000000ULL;
++}
++
++void AirportMarvellSkywalkInterface::sp6Record(uint32_t cause, const char *key, uint32_t &count)
++{
++    instance->setProperty(key, ++count, 32);
++    const uint64_t now = sp6ClockMs();
++    const uint64_t up = sp6UpMs && now >= sp6UpMs ? now - sp6UpMs : 0;
++    instance->setProperty("SP6.S3.last", cause, 32);
++    instance->setProperty("SP6.S3.lifetimeMs", up, 64);
++    sp6UpMs = 0;
++}
++
+ IOReturn AirportMarvellSkywalkInterface::startWCLJoin(AirportWCL::JoinRequest &join)
+ {
+     auto auth = AirportWCL::classifyLegacyAuth(join);
+@@ -449,15 +484,24 @@
+         memcpy(joinBSSID, join.bssid, sizeof(joinBSSID));
+         explicit_bzero(&join, sizeof(join));
+         joinDeferred = joinPending = true;
++        sp6DeadlineMs = sp6ClockMs() + 30000;
+         joinTimer->setTimeoutMS(30000);
+         return kIOReturnSuccess;
+     }
++    if (supported && !joinPending && scanPending && sp6ScanId)
++        finishWCLScan(kIOReturnAborted);
+     if (!supported || !(ic->ic_if.if_flags & IFF_RUNNING) || joinPending || scanPending) {
+         explicit_bzero(&join, sizeof(join));
+         return !supported ? kIOReturnUnsupported : kIOReturnBusy;
+     }
+-    if (ic->ic_state == IEEE80211_S_RUN || ic->ic_state == IEEE80211_S_AUTH || ic->ic_state == IEEE80211_S_ASSOC)
++    if (ic->ic_state == IEEE80211_S_RUN || ic->ic_state == IEEE80211_S_AUTH || ic->ic_state == IEEE80211_S_ASSOC) {
++        if (ic->ic_bss && IEEE80211_ADDR_EQ(ic->ic_bss->ni_bssid, join.bssid))
++            sp6Record(2, "SP6.S3.same", sp6Same);
++        else
++            sp6Record(3, "SP6.S3.change", sp6Switch);
++        // A new request may carry new credentials, even for the same AP.
+         leaveWCLNetwork();
++    }
+     ieee80211_disable_rsn(ic);
+     ieee80211_disable_wep(ic);
+     explicit_bzero(ic->ic_psk, sizeof(ic->ic_psk));
+@@ -538,6 +582,7 @@
+     wclAssociatedBeacons = 0;
+     bzero(wclBeaconInfo, sizeof(wclBeaconInfo));
+     disassocIsVoluntary = false;
++    sp6DeadlineMs = sp6ClockMs() + 30000;
+     joinTimer->setTimeoutMS(30000);
+     if (!ic->ic_newstate || ic->ic_newstate(ic, IEEE80211_S_SCAN, -1)) {
+         joinPending = false;
+@@ -581,9 +626,16 @@
+     explicit_bzero(&deferredJoin, sizeof(deferredJoin));
+     joinTimer->cancelTimeout();
+     instance->setProperty("SP6.WCL.joinStatus", (uint32_t)driverStatus, 32);
+-    if (!status && !driverStatus) instance->setProperty("SP6.WCL.links", ++sp6Links, 32);
+-    instance->postMessage(this, AirportWCL::ConnectComplete, &event, sizeof(event), true);
+-    if (status) {
++    if (!status && !driverStatus) {
++        sp6UpMs = sp6ClockMs();
++        sp6LastMs = 0;
++        instance->setProperty("SP6.WCL.links", ++sp6Links, 32);
++    }
++    if (status && driverStatus == kIOReturnTimeout) {
++        sp6Record(5, "SP6.S3.timeout", sp6Timeouts);
++        leaveWCLNetwork();
++    } else if (status) {
++        sp6Record(6, "SP6.S3.failed", sp6Failures);
+         if (auto hw = instance->marvell()) hw->mwCancelAssociation();
+         auto failed = fHalService->get80211Controller();
+         failed->ic_des_esslen = 0;
+@@ -597,15 +649,20 @@
+         ic->ic_wcl_enterprise = false;
+         explicit_bzero(ic->ic_psk, sizeof(ic->ic_psk));
+     }
++    // Cleanup must precede notification: a client can immediately issue a new join.
++    instance->postMessage(this, AirportWCL::ConnectComplete, &event, sizeof(event), true);
+ }
+ 
+ void AirportMarvellSkywalkInterface::wclJoinTimeout(OSObject *owner, IOTimerEventSource *)
+ {
+     auto self = OSDynamicCast(AirportMarvellSkywalkInterface, owner);
+-    if (self && !self->wclStopping) {
+-        self->finishWCLJoin(1, 1004, kIOReturnTimeout);
+-        self->leaveWCLNetwork();
+-    }
++    if (!self || self->wclStopping || !self->joinPending) return;
++    const uint64_t now = sp6ClockMs();
++    if (now < self->sp6DeadlineMs) {
++        self->joinTimer->setTimeoutMS(uint32_t(self->sp6DeadlineMs - now));
++        return;
++    }
++    self->finishWCLJoin(1, 1004, kIOReturnTimeout);
+ }
+ 
+ IOReturn AirportMarvellSkywalkInterface::leaveWCLNetwork()
+@@ -620,7 +677,9 @@
+     ic->ic_wcl_join_requested = false;
+     wclAssociatedBeacons = 0;
+     wclBssValid = false;
++    sp6LastMs = 0;
+     disassocIsVoluntary = true;
++    if (sp6ScanId) finishWCLScan(kIOReturnAborted);
+     if (auto hw = instance->marvell()) hw->mwCancelAssociation();
+     ic->ic_des_esslen = 0; // Do not submit a new association on leave.
+     ic->ic_deauth_reason = IEEE80211_REASON_AUTH_LEAVE;
+@@ -639,7 +698,12 @@
+ 
+ IOReturn AirportMarvellSkywalkInterface::abortWCLJoin()
+ {
+-    leaveWCLNetwork();
++    if (joinPending) {
++        sp6Record(4, "SP6.S3.abort", sp6Aborts);
++        leaveWCLNetwork();
++    } else {
++        instance->setProperty("SP6.S3.late", ++sp6Late, 32);
++    }
+     instance->postMessage(this, AirportWCL::JoinAbortComplete, nullptr, 0, true);
+     return kIOReturnSuccess;
+ }
+@@ -649,7 +713,10 @@
+     if (wclStopping)
+         return;
+     portAuthorized = up;
++    if (!up && sp6ScanId) finishWCLScan(kIOReturnAborted);
+     if (!up && wclLinkIndicated) {
++        sp6LastMs = 0;
++        instance->setProperty("SP6.S3.down", ++sp6Down, 32);
+         AirportWCL::LinkStatusEvent event = {};
+         memcpy(event.bssid, joinBSSID, sizeof(event.bssid));
+         event.reason = 255;
+@@ -674,7 +741,8 @@
+     }
+     // No async retention of stack events, mbufs or net80211 node pointers.
+     if (ml_at_interrupt_context()) return;
+-    const unsigned retries = code == IEEE80211_EVT_BEACON ? 3 : 40;
++    const unsigned retries = code == Marvell8897::SP6_LINK_SAMPLE ? 1 :
++                             (code == IEEE80211_EVT_BEACON ? 3 : 40);
+     for (unsigned i = 0; i < retries && !wclStopping; ++i) {
+         auto gate = _fCommandGate;
+         if (!gate) return;
+@@ -682,6 +750,7 @@
+                                       reinterpret_cast<void *>(uintptr_t(code)), data);
+         if (k == kIOReturnSuccess) return;
+         if (k != kIOReturnCannotLock) break;
++        if (code == Marvell8897::SP6_LINK_SAMPLE) return;
+         IOSleep(1);
+     }
+     if (!wclStopping) __atomic_add_fetch(&sp6Dropped, 1u, __ATOMIC_RELAXED);
+@@ -692,6 +761,49 @@
+     if (wclStopping || !fHalService || !instance) return;
+     ieee80211com *ic = fHalService->get80211Controller();
+     switch (code) {
++        case Marvell8897::SP6_REFRESH_DONE: {
++            auto r = static_cast<const Marvell8897::SP6Refresh *>(data);
++            auto hw = instance->marvell();
++            if (r && scanPending && sp6ScanId && r->id == sp6ScanId) {
++                instance->setProperty("SP6.WCL.results", sp6Results, 32);
++                if (!r->ok || !hw || !hw->sp6Live(r->epoch)) finishWCLScan(kIOReturnError);
++                else {
++                    scanCompleted = true;
++                    scanSource->setTimeoutMS(0);
++                }
++            }
++            break;
++        }
++        case Marvell8897::SP6_LINK_SAMPLE: {
++            auto sample = static_cast<const Marvell8897::SP6Sample *>(data);
++            auto hw = instance->marvell();
++            if (!sample || !hw || !hw->sp6Live(sample->epoch) || !portAuthorized ||
++                !wclLinkIndicated || joinPending || !ic->ic_wcl_join_requested ||
++                ic->ic_state != IEEE80211_S_RUN || !ic->ic_bss || !ic->ic_bss->ni_port_valid ||
++                !IEEE80211_ADDR_EQ(ic->ic_bss->ni_bssid, joinBSSID)) break;
++            const uint32_t received = sample->beacons;
++            const uint64_t ms = sample->ms;
++            const uint64_t elapsed = ms - sp6LastMs;
++            const uint32_t delta = received - sp6LastTotal;
++            const bool consecutive = sp6LastMs && sample->epoch == sp6LastEpoch &&
++                                     ms > sp6LastMs && elapsed <= 12000 &&
++                                     received >= sp6LastTotal && delta <= elapsed + 1;
++            sp6LastEpoch = sample->epoch;
++            sp6LastMs = ms;
++            sp6LastTotal = received;
++            instance->setProperty("SP6.S3.samples", ++sp6Samples, 32);
++            if (wclBssValid && ic->ic_bss->ni_rssi <= 100 && ic->ic_bss->ni_rssi > 0) {
++                int32_t dbm = MW8897_MIN_DBM + ic->ic_bss->ni_rssi;
++                memcpy(wclBssInfo + offsetof(AirportWCL::BeaconMetadata, rssi), &dbm, sizeof(dbm));
++            }
++            AirportWCL::LqmBeaconUpdate update;
++            if (consecutive && AirportWCL::makeBeaconUpdate(delta, update)) {
++                instance->setProperty("SP6.S3.lqm", ++sp6Reports, 32);
++                instance->postMessage(this, AirportWCL::LqmUpdate, &update, sizeof(update), true);
++            }
++            updateWCLLinkQuality();
++            break;
++        }
+         case IEEE80211_EVT_COUNTRY_CODE_UPDATE:
+             deferWCLCountryUpdate();
+             break;
+@@ -774,13 +886,7 @@
+                             &update, sizeof(update), true);
+                     }
+ #else
+-                    AirportWCL::LqmBeaconUpdate update;
+-                    if (AirportWCL::makeBeaconUpdate(
+-                            wclLqmBeacons - wclLqmReportedBeacons, update)) {
+-                        instance->postMessage(this, AirportWCL::LqmUpdate,
+-                            &update, sizeof(update), true);
+-                        wclLqmReportedBeacons = wclLqmBeacons;
+-                    }
++                    // SP6_LINK_SAMPLE is the only source of Tahoe LQM deltas.
+ #endif
+                     updateWCLLinkQuality();
+                 }
+@@ -808,7 +914,7 @@
+             break;
+         }
+         case IEEE80211_EVT_SCAN_DONE:
+-            if (scanPending) {
++            if (scanPending && !sp6ScanId) {
+                 instance->setProperty("SP6.WCL.results", sp6Results, 32);
+                 instance->setProperty("SP6.WCL.dropped", __atomic_load_n(&sp6Dropped, __ATOMIC_RELAXED), 32);
+                 if (data && !*static_cast<bool *>(data)) {
+@@ -1042,11 +1148,15 @@
+ 
+ IOReturn AirportMarvellSkywalkInterface::copyWCLTrafficCounters(void *data)
+ {
+-    ieee80211com *ic = fHalService->get80211Controller();
+-    uint64_t timestamp;
++    auto hw = instance->marvell();
++    if (!hw || !data) return kIOReturnNotReady;
++    uint64_t tx[4], rx[4], timestamp;
++    hw->sp6Traffic(tx, rx);
+     absolutetime_to_nanoseconds(mach_absolute_time(), &timestamp);
+-    const auto counters = AirportWCL::makeTrafficCounters(
+-        ic->ic_wcl_tx_packets, ic->ic_wcl_rx_packets, timestamp);
++    const auto counters = AirportWCL::makeTrafficCounters(tx, rx, timestamp);
++    ++sp6TrafficReads;
++    if ((sp6TrafficReads & 7u) == 1)
++        instance->setProperty("SP6.S3.traffic", sp6TrafficReads, 32);
+     memcpy(data, &counters, sizeof(counters));
+     return kIOReturnSuccess;
+ }
+@@ -1071,3 +1181,5 @@
+ #endif
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/11n_rxreorder.cpp
++++ b/include/HAL/11n_rxreorder.cpp
+@@ -110,10 +110,10 @@
+ }
+ 
+ void
+-Marvell8897::mwRxDispatch(const UInt8 *frame, UInt32 len, bool amsdu)
++Marvell8897::mwRxDispatch(const UInt8 *frame, UInt32 len, bool amsdu, UInt8 tid)
+ {
+     if (!amsdu) {
+-        hwRxDeliver(frame, len);
++        hwRxDeliver(frame, len, false, tid);
+         return;
+     }
+     if (!mwAmsduValid(frame, len, fSoftc.mac)) {
+@@ -126,7 +126,7 @@
+         const UInt32 sub = 14 + ((UInt32)frame[12] << 8) + frame[13];
+         // The entire aggregate was validated. Copy DA/SA and EtherType +
+         // payload straight to the mbuf without a second packet-sized copy.
+-        hwRxDeliver(frame, sub, true);
++        hwRxDeliver(frame, sub, true, tid);
+         fSoftc.rxCopySaved += sub - 8;
+         fSoftc.amsduRxFrames++;
+         if (sub == len)
+@@ -147,7 +147,7 @@
+     for (UInt32 i = 0; i < count && i < r.winSize; ++i) {
+         MwRxReorSlot &slot = r.slots[(r.head + i) % r.winSize];
+         if (slot.len) {
+-            mwRxDispatch(slot.data, slot.len, slot.amsdu != 0);
++            mwRxDispatch(slot.data, slot.len, slot.amsdu != 0, tid);
+             d.forwarded++;
+             fSoftc.rxReorFwd++;
+             if (timed) d.released++;
+@@ -262,7 +262,7 @@
+         fSoftc.rxReorFwd++;
+         fSoftc.rxDirect++;
+         fSoftc.rxCopySaved += len;
+-        mwRxDispatch(frame, len, amsdu);
++        mwRxDispatch(frame, len, amsdu, tid);
+         mwRxDrain(tid, before);
+         return true;
+     }
+@@ -315,3 +315,5 @@
+         mwRxDrain(tid, r.startWin);
+     }
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/Marvell8897.cpp
++++ b/include/HAL/Marvell8897.cpp
+@@ -454,6 +454,36 @@
+     }
+ }
+ 
++// Accept a background request only when we can service it without a
++// foreground scan. The ticket is bound to both this request and this station.
++bool Marvell8897::sp6BeginRefresh(UInt32 id)
++{
++    const UInt32 epoch = fSoftc.sta.session();
++    const UInt64 now = mwAbsMs();
++    if (!id || !sp6HardwareReady() || !sp6Live(epoch) || !fSoftc.extScanOn ||
++        fSoftc.scanRefreshOff || fSoftc.joinPending || fSoftc.assocPending ||
++        fSoftc.refreshPending || fSoftc.sta.scan || fSoftc.sta.underLoad(now) ||
++        fSoftc.ic.ic_state != IEEE80211_S_RUN || !fSoftc.ic.ic_bss ||
++        !fSoftc.ic.ic_bss->ni_port_valid || now < fSoftc.extScanHoldUntil ||
++        now < __atomic_load_n(&fSoftc.sp6RefreshAfter, __ATOMIC_ACQUIRE))
++        return false;
++    UInt64 idle = 0;
++    const UInt64 ticket = (UInt64(epoch) << 32) | id;
++    if (!__atomic_compare_exchange_n(&fSoftc.sp6RefreshTicket, &idle, ticket, false,
++                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
++        return false;
++    mwSignalWork();
++    return true;
++}
++
++void Marvell8897::sp6EndRefresh(UInt32 id)
++{
++    UInt64 ticket = __atomic_load_n(&fSoftc.sp6RefreshTicket, __ATOMIC_ACQUIRE);
++    if (id && UInt32(ticket) == id)
++        __atomic_compare_exchange_n(&fSoftc.sp6RefreshTicket, &ticket, 0ULL, false,
++                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
++}
++
+ bool Marvell8897::sp6RequestScan()
+ {
+     if (!sp6HardwareReady() || !fSoftc.enabled || fSoftc.scanRefreshOff ||
+@@ -552,3 +582,5 @@
+ }
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/Marvell8897.hpp
++++ b/include/HAL/Marvell8897.hpp
+@@ -802,6 +802,11 @@
+      */
+     bool                attached;
+     bool                enabled;
++    // Lifetime MSDU counters. The RAW net80211 counters are a different path.
++    uint64_t sp6Tx[4], sp6Rx[4];
++    UInt32 sp6PreLost, sp6FwLoss, sp6LastEvent, sp6Reason;
++    UInt32 sp6BgDone, sp6BgFail, sp6BgStale;
++    UInt64 sp6RefreshTicket, sp6RefreshAfter;
+ };
+ 
+ #define MW8897_SCRATCH_0      0xC10
+@@ -1361,7 +1366,24 @@
+     // Only the service thread posts enterprise DMA and keys.
+     void     mwRequestEnterprise(bool enabled);
+     void     mwCancelAssociation();
+-    enum { SP6_PORT_OPEN_CODE = 0x53503601 };
++    enum { SP6_PORT_OPEN_CODE = 0x53503601, SP6_LINK_SAMPLE = 0x53503602,
++           SP6_REFRESH_DONE = 0x53503603 };
++    struct SP6Sample { UInt32 epoch, beacons; UInt64 ms; };
++    struct SP6Refresh { UInt32 id, epoch; bool ok; };
++    bool sp6Live(UInt32 epoch) const {
++        return fSoftc.enabled && fSoftc.assocAid && !fSoftc.linkLostPending &&
++               !fSoftc.serviceStop && !fSoftc.scanStop && !fSoftc.radioDegraded &&
++               !__atomic_load_n(&fSoftc.retireEpoch, __ATOMIC_ACQUIRE) &&
++               fSoftc.sta.active(epoch);
++    }
++    void sp6Traffic(uint64_t *tx, uint64_t *rx) const {
++        for (unsigned i = 0; i < 4; ++i) {
++            tx[i] = __atomic_load_n(&fSoftc.sp6Tx[i], __ATOMIC_RELAXED);
++            rx[i] = __atomic_load_n(&fSoftc.sp6Rx[i], __ATOMIC_RELAXED);
++        }
++    }
++    bool sp6BeginRefresh(UInt32 id);
++    void sp6EndRefresh(UInt32 id);
+     void     sp6Ready();
+     bool     sp6HardwareReady() const;
+     bool     sp6RequestScan();
+@@ -1488,7 +1510,7 @@
+     void   mwRxDrain(UInt8 tid, UInt16 before);
+     void   mwRxBar(UInt8 tid, UInt16 seq);
+     void   mwRxSync(const MwBaSync &sync);
+-    void   mwRxDispatch(const UInt8 *frame, UInt32 len, bool amsdu);
++    void   mwRxDispatch(const UInt8 *frame, UInt32 len, bool amsdu, UInt8 tid);
+     void   mwRxReorService();
+     bool   mwScanLive();
+     bool   mwWaitScanEvent(UInt32 seen, UInt32 stops, UInt64 deadline);
+@@ -1589,7 +1611,7 @@
+     bool   mwTxKick();               /* DNLD_RDY once per submission burst */
+ 
+     UInt32 mwRxRecycle(UInt32 idx);
+-    bool   hwRxDeliver(const UInt8 *frame, UInt32 len, bool snap = false);
++    bool   hwRxDeliver(const UInt8 *frame, UInt32 len, bool snap, UInt8 tid);
+     UInt32 hwPublishPtrs();                  /* 0xC05C write + 0xC08C read-back */
+     bool   hwStartServiceThread();
+     bool   hwStopServiceThread();   /* true only when the thread really exited */
+@@ -1625,3 +1647,5 @@
+ #endif /* Marvell8897_hpp */
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/init.cpp
++++ b/include/HAL/init.cpp
+@@ -464,6 +464,20 @@
+         }
+     }
+ 
++    // SP6 D1: publish only numeric fields of this already validated reply.
++    // No on-air operation or new firmware command. The next command reuses resp.
++    static_assert(sizeof(MwHwSpec) == 63, "GET_HW_SPEC layout changed");
++    static_assert(__builtin_offsetof(MwHwSpec, fw_cap_info) == 34, "bad capability offset");
++    static_assert(__builtin_offsetof(MwHwSpec, mgmt_buf_count) == 45, "bad IE offset");
++    if (fSoftc.dev) {
++        fSoftc.dev->setProperty("SP6.D1.fw", (unsigned long long)s->fw_release_number, 32);
++        fSoftc.dev->setProperty("SP6.D1.cap", (unsigned long long)s->fw_cap_info, 32);
++        fSoftc.dev->setProperty("SP6.D1.mgmtIE", (unsigned long long)s->mgmt_buf_count, 32);
++        fSoftc.dev->setProperty("SP6.D1.ifVer", (unsigned long long)s->hw_if_version, 32);
++        fSoftc.dev->setProperty("SP6.D1.fwApi", (unsigned long long)fSoftc.sta.fwApi, 32);
++        fSoftc.dev->setProperty("SP6.D1.specLen", (unsigned long long)size, 32);
++    }
++
+     if (!hwSendCommand(HOSTCMD_FUNC_INIT, 1, 0, NULL, 500, resp, &size, &result)) {
+         MWLOG("radio: FUNC_INIT got no response");
+         return false;
+@@ -551,3 +565,5 @@
+ }
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/link.cpp
++++ b/include/HAL/link.cpp
+@@ -91,17 +91,22 @@
+     const Query &r = request[q];
+     MwCmdReply reply;
+     UInt16 len, result;
++    SP6Sample sample = {};
+     const bool ok = hwSendCommand(r.cmd, 0, r.length, r.body, MwCmdTimeoutMs,
+                                   reply, &len, &result) && !result;
+     IOLockLock(fSoftc.chPtrLock);
+     MwLink &s = fSoftc.link;
+     if (fSoftc.sta.active(epoch) && !fSoftc.linkLostPending && fSoftc.assocAid) {
+         const bool valid = s.accept(epoch, q, ok ? reply.data() : NULL, len, mwAbsMs());
++        if (valid && q == MwGetLog)
++            sample = {epoch, s.log[MwBcnRx], mwAbsMs()};
+         if (valid && q == MwSignalInfo && fSoftc.ic.ic_bss)
+             fSoftc.ic.ic_bss->ni_rssi = mwNormRssi(s.level(false));
+     }
+     IOLockUnlock(fSoftc.chPtrLock);
+     mwChipPut(&fSoftc, gate);
++    if (sample.ms && sp6Live(epoch) && fSoftc.ic.ic_event_handler)
++        fSoftc.ic.ic_event_handler(&fSoftc.ic, SP6_LINK_SAMPLE, &sample);
+ }
+ 
+ // Signed dBm values use decimal strings in IORegistry (OSNumber is unsigned).
+@@ -120,6 +125,17 @@
+         fSoftc.dev->setProperty(name, text);
+     };
+     number("mw8897.link.epoch", s.epoch);
++    number("SP6.S3.pre", fSoftc.sp6PreLost);
++    number("SP6.S3.fwLoss", fSoftc.sp6FwLoss);
++    number("SP6.S3.eid", fSoftc.sp6LastEvent);
++    number("SP6.S3.reason", fSoftc.sp6Reason);
++    number("SP6.S3.bgDone", fSoftc.sp6BgDone);
++    number("SP6.S3.bgFail", fSoftc.sp6BgFail);
++    number("SP6.S3.bgStale", fSoftc.sp6BgStale);
++    uint64_t tx[4], rx[4];
++    sp6Traffic(tx, rx);
++    number("SP6.S3.tx", tx[0] + tx[1] + tx[2] + tx[3]);
++    number("SP6.S3.rx", rx[0] + rx[1] + rx[2] + rx[3]);
+     number("mw8897.link.valid", s.valid);
+     number("mw8897.link.dtim", s.has(MwDtim) ? s.dtim : 0);
+     number("mw8897.link.beaconTU", s.beacon);
+@@ -188,3 +204,5 @@
+     if (getController())
+         getController()->setProperty(kIOLinkSpeed, (unsigned long long)s.tx.halfMbps * 500000ULL, 64);
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/main.cpp
++++ b/include/HAL/main.cpp
+@@ -29,6 +29,7 @@
+     return !mwEnterpriseBlocked() && !fSoftc.joinPending && !fSoftc.assocPending && !fSoftc.addbaPending &&
+         !fSoftc.linkLostPending && !fSoftc.hsActPending && !fSoftc.chipGate &&
+         fSoftc.sta.sleepAllowed(mwCommandBusy(), fSoftc.irq.pending() != 0, fSoftc.txPending != 0,
++            __atomic_load_n(&fSoftc.sp6RefreshTicket, __ATOMIC_ACQUIRE) ||
+             fSoftc.refreshWanted || fSoftc.scanWanted || fSoftc.refreshPending ||
+             (fSoftc.ic.ic_flags & IEEE80211_F_BGSCAN));
+ }
+@@ -778,3 +779,5 @@
+     if (exited) fSoftc.serviceThread = NULL;
+     return exited;
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/scan.cpp
++++ b/include/HAL/scan.cpp
+@@ -151,6 +151,7 @@
+     if (sta.scan || (fSoftc.resumeReinit && !fSoftc.resumeInitActive) ||
+         fSoftc.radioDegraded || fSoftc.commands.stopped) return false;
+     const bool connected = fSoftc.assocAid && fSoftc.scanKeepLink && fSoftc.extScanOn;
++    if (fSoftc.scanKeepLink && !connected) return false;
+     if (!mwStopScheduledScan()) return false;
+     if (!connected && fSoftc.assocAid && !mwDeauthCurrent()) return false;
+     if (!connected && !sp6SyncStation()) return false;
+@@ -690,7 +691,16 @@
+         ++fSoftc.bgReqs;
+         bg = false;
+     }
+-    if (!bg && !fSoftc.scanWanted && !fSoftc.refreshWanted) return;
++    const UInt64 ticket = __atomic_load_n(&fSoftc.sp6RefreshTicket, __ATOMIC_ACQUIRE);
++    if (fSoftc.assocAid) {
++        // A stale S_SCAN left by a previous disassociation is not a request
++        // to leave the current channel. Only serve the current WCL ticket.
++        if (!ticket || !sp6Live(UInt32(ticket >> 32)) || !fSoftc.ic.ic_wcl_scan_requested) {
++            if (fSoftc.scanWanted || fSoftc.refreshWanted) ++fSoftc.sp6BgStale;
++            fSoftc.scanWanted = fSoftc.refreshWanted = 0;
++            return;
++        }
++    } else if (!bg && !fSoftc.scanWanted && !fSoftc.refreshWanted) return;
+     if (!fSoftc.assocAid && fSoftc.ic.ic_des_esslen) {
+         fSoftc.scanWanted = fSoftc.refreshWanted = 0;
+         return;
+@@ -774,42 +784,39 @@
+         return;
+     }
+     const bool connected = (fSoftc.assocAid != 0);
+-    fSoftc.scanKeepLink = connected && fSoftc.extScanOn;
++    const UInt64 ticket = __atomic_load_n(&fSoftc.sp6RefreshTicket, __ATOMIC_ACQUIRE);
++    const UInt32 epoch = UInt32(ticket >> 32);
++    if ((connected && (!ticket || !sp6Live(epoch) || !fSoftc.extScanOn ||
++                       !fSoftc.ic.ic_wcl_scan_requested ||
++                       fSoftc.ic.ic_state != IEEE80211_S_RUN)) ||
++        (!connected && (ticket || !fSoftc.ic.ic_wcl_scan_requested))) {
++        ++fSoftc.sp6BgStale;
++        mwChipPut(&fSoftc, gate);
++        return;
++    }
++    fSoftc.scanKeepLink = connected;
+     const bool ok = hwScan(false);
+     fSoftc.scanKeepLink = false;
++    if (connected) {
++        // The FullMAC sweep has already fed net80211. Never call end_scan()
++        // here: a failed BG command can clear F_BGSCAN and start a new join.
++        fSoftc.bgScanPending = 0;
++        fSoftc.ic.ic_flags &= ~(IEEE80211_F_BGSCAN | IEEE80211_F_DISABLE_BG_AUTO_CONNECT);
++        fSoftc.ic.ic_flags |= IEEE80211_F_ASCAN;
++        __atomic_store_n(&fSoftc.sp6RefreshAfter, mwAbsMs() + 30000ULL, __ATOMIC_RELEASE);
++        if (ok) { ++fSoftc.bgScans; ++fSoftc.sp6BgDone; }
++        else ++fSoftc.sp6BgFail;
++    }
+     mwChipPut(&fSoftc, gate);
+-    if (connected && ok)
+-        fSoftc.bgScans++;
+-    if (!connected && !fSoftc.scanStop && !fSoftc.serviceStop &&
+-        !fSoftc.radioDegraded && fSoftc.ic.ic_event_handler &&
+-        fSoftc.ic.ic_wcl_scan_requested) {
+-        bool received = ok;
+-        fSoftc.ic.ic_event_handler(&fSoftc.ic, IEEE80211_EVT_SCAN_DONE, &received);
+-    }
+-    /*
+-     * Complete a background scan for net80211 (see the request site in the
+-     * service loop). end_scan() reads IEEE80211_F_BGSCAN to pick its
+-     * background branch, so the flag is cleared only after it returns.
+-     */
+-    /*
+-     * Complete every keep-link sweep with end_scan(), not only the ones airportd
+-     * asked for. hwScan() marked the sweep with F_BGSCAN, and net80211 expects
+-     * the driver to call end_scan() when such a scan finishes - otherwise the
+-     * flag stays set and the next sweep looks like it is already in progress.
+-     * With S_RUN still in place and F_DISABLE_BG_AUTO_CONNECT set, end_scan()
+-     * takes its background branch: it refreshes the node cache and leaves the
+-     * association alone.
+-     */
+-    if (fSoftc.bgScanPending || (fSoftc.ic.ic_flags & IEEE80211_F_BGSCAN) != 0) {
+-        const bool wasBgs = fSoftc.bgScanPending != 0;
+-        fSoftc.bgScanPending = 0;
+-        ieee80211_end_scan(&fSoftc.ic.ic_ac.ac_if);
+-        fSoftc.ic.ic_flags &= ~IEEE80211_F_BGSCAN;
+-        /* Same reason as in hwJoinTask(): end_scan() clears ASCAN, and without
+-         * it airportd's next setSCANCACHE_CLEAR wipes every AP but ic_bss. */
+-        fSoftc.ic.ic_flags |= IEEE80211_F_ASCAN;
+-        MWLOG("refresh: scan done (aps=%u, %u ms, bgreq=%d), end_scan called",
+-              fSoftc.scanAps, (unsigned)fSoftc.scanLastMs, wasBgs ? 1 : 0);
++    if (!fSoftc.scanStop && !fSoftc.serviceStop && !fSoftc.radioDegraded &&
++        fSoftc.ic.ic_event_handler && fSoftc.ic.ic_wcl_scan_requested) {
++        if (connected) {
++            SP6Refresh report = {UInt32(ticket), epoch, ok && sp6Live(epoch)};
++            fSoftc.ic.ic_event_handler(&fSoftc.ic, SP6_REFRESH_DONE, &report);
++        } else {
++            bool received = ok;
++            fSoftc.ic.ic_event_handler(&fSoftc.ic, IEEE80211_EVT_SCAN_DONE, &received);
++        }
+     }
+     MWLOG("refresh: scan %s, ic_tree aps=%u", ok ? "ok" : "failed", fSoftc.scanAps);
+ }
+@@ -1102,3 +1109,5 @@
+ }
+ 
+ /* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S2 port. */
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/sta_event.cpp
++++ b/include/HAL/sta_event.cpp
+@@ -221,12 +221,20 @@
+                 freeze.evtN++;
+         }
+ 
+-        if (eid == 0x003 || eid == 0x008 || eid == 0x009 || eid == 0x031) {
+-            if (eid != 0x031 || !fSoftc.linkLostPending) {
+-                fSoftc.linkLostPending = 1;
+-                fSoftc.linkLostEid = eid;
+-            }
+-            mwTrace(eid == 0x031 ? "beacon lost" : "fw link lost");
++        // A pre-beacon warning requests a new measurement. Never discard
++        // a pending real loss or turn the early warning into deauthentication.
++        if (eid == 0x031) {
++            ++fSoftc.sp6PreLost;
++            __atomic_store_n(&fSoftc.linkEvent, 1u, __ATOMIC_RELEASE);
++        }
++        if (eid == 0x003 || eid == 0x008 || eid == 0x009) {
++            ++fSoftc.sp6FwLoss;
++            fSoftc.sp6LastEvent = eid;
++            fSoftc.sp6Reason = eid != 0x003 && len >= 10 && len <= MW8897_EVT_BUF_SIZE
++                                ? mwStaLE16(buf + 8) : 0;
++            fSoftc.linkLostEid = eid;
++            fSoftc.linkLostPending = 1;
++            mwTrace("fw link lost");
+         }
+ 
+         /*
+@@ -483,3 +491,5 @@
+     }
+     mwChipPut(&fSoftc, gate);
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/sta_rx.cpp
++++ b/include/HAL/sta_rx.cpp
+@@ -229,7 +229,7 @@
+                 }
+             }
+             if (!consumed && rxType != 0xE7)
+-                mwRxDispatch(fr, pktLen, rxType == 0xE6);
++                mwRxDispatch(fr, pktLen, rxType == 0xE6, rxTid);
+         } else if (pktLen != 0) {
+             fSoftc.rxDrop.record(MwRxDrops::payload);
+         }
+@@ -313,7 +313,7 @@
+  * buffer because it swaps in a fresh one; we cannot.
+  */
+ bool
+-Marvell8897::hwRxDeliver(const UInt8 *frame, UInt32 len, bool snap)
++Marvell8897::hwRxDeliver(const UInt8 *frame, UInt32 len, bool snap, UInt8 tid)
+ {
+     struct ieee80211com *ic = &fSoftc.ic;
+     struct _ifnet *ifp = &ic->ic_ac.ac_if;
+@@ -375,6 +375,7 @@
+     if (!fSoftc.sta.closing && fSoftc.sta.rxEpoch == fSoftc.link.epoch) {
+         fSoftc.link.rxBytes += len;
+         ++fSoftc.link.rxPackets;
++        __atomic_fetch_add(&fSoftc.sp6Rx[mwAc(tid < 8 ? tid : 0)], 1ULL, __ATOMIC_RELAXED);
+     }
+     IOLockUnlock(fSoftc.chPtrLock);
+     if_input(ifp, &ml);
+@@ -466,3 +467,5 @@
+     if (hwEnableDataPath())
+         mwRxResync();
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */
+--- a/include/HAL/sta_tx.cpp
++++ b/include/HAL/sta_tx.cpp
+@@ -273,6 +273,7 @@
+     const UInt64 posted = mwNowUs();
+     fSoftc.link.txBytes += msduBytes ? msduBytes : len;
+     fSoftc.link.txPackets += frames;
++    __atomic_fetch_add(&fSoftc.sp6Tx[mwAc(priority)], uint64_t(frames), __ATOMIC_RELAXED);
+     fSoftc.sta.account(idx, mwAc(priority), (UInt8)frames, posted, acks, ackSum);
+     fSoftc.sta.transferred(posted / 1000);
+     fSoftc.txWr = mwTxRingNext(fSoftc.txWr, MW8897_MAX_TXRX_BD);
+@@ -496,3 +497,5 @@
+                                 __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+     if (!__atomic_exchange_n(&fSoftc.txPending, 1u, __ATOMIC_ACQ_REL)) mwSignalWork();
+ }
++
++/* Modified by fernrelay on 2026-12-30 for the Surface Pro 6 S3 trial. */

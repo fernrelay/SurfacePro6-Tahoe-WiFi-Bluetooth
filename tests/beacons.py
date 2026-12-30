@@ -99,7 +99,7 @@ int main(){
  node.ni_chan=&chan;chan.ch=0; f.publishWCLBeacon(&node,normal,sizeof(normal));
  chan.ch=6;oom=true;f.publishWCLBeacon(&node,normal,sizeof(normal));oom=false;
  assert(!balance&&!bytes&&f.sp6Results==32&&radio.list.size()==32);
- cout<<"S2 posted 31/31 synthetic 2.4 and 5 GHz entries, retained associated record, and handled absent channel and allocation failure."<<endl;
+ cout<<"Posted 31/31 synthetic 2.4 and 5 GHz entries, retained associated record, and handled absent channel and allocation failure."<<endl;
 }
 """
     )

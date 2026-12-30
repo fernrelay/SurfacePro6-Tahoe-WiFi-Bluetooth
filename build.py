@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the Surface Pro 6 AirportMarvell S2 kext. Never installs or edits an EFI."""
+"""Build the Surface Pro 6 AirportMarvell S2 or opt-in S3 kext. Never installs or edits an EFI."""
 
 # SPDX-License-Identifier: GPL-2.0-only
 import argparse
@@ -12,19 +12,20 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.compiler import compile_s2, toolchain
+from tools.compiler import compile_driver, toolchain
 from tools.inputs import LOCK, ROOT, SOURCE, digest, fetch, require, unpack
-from tools.prepare import INFO_SHA, metadata, prepare, translation_units
+from tools.prepare import INFO_SHA, S3_INFO_SHA, metadata, prepare, translation_units
 
 
-def export(out, executable, info, inputs):
+def export(out, executable, info, inputs, variant, info_sha):
     out.mkdir(parents=True, exist_ok=True)
-    final = out / "S2"
+    final = out / variant
     if final.exists():
-        raise ValueError("S2 output exists. Use --out with a different directory.")
+        raise ValueError(f"{variant} output exists. Use --out with a different directory.")
     with tempfile.TemporaryDirectory(dir=out) as staging:
-        pkg = Path(staging) / "S2"
-        content = pkg / "SP6W2.kext/Contents"
+        pkg = Path(staging) / variant
+        bundle = "SP6W3.kext" if variant == "S3" else "SP6W2.kext"
+        content = pkg / bundle / "Contents"
         (content / "MacOS").mkdir(parents=True)
         (content / "Info.plist").write_bytes(info)
         binary = content / "MacOS/AirportMarvell"
@@ -37,7 +38,7 @@ def export(out, executable, info, inputs):
             "".join(f"{digest(p)}  {p.relative_to(pkg)}\n" for p in files)
         )
         require(
-            digest(binary) == digest(executable) and digest(content / "Info.plist") == INFO_SHA,
+            digest(binary) == digest(executable) and digest(content / "Info.plist") == info_sha,
             "Output read-back failed",
         )
         pkg.rename(final)
@@ -47,6 +48,13 @@ def export(out, executable, info, inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("fetch", "test", "build"))
+    parser.add_argument(
+        "--variant",
+        type=str.upper,
+        choices=("S2", "S3"),
+        default="S2",
+        help="S2 by default. S3 is a separate USB test candidate.",
+    )
     parser.add_argument("--offline", action="store_true", help="Reject missing cached files")
     parser.add_argument("--cache", type=Path, default=ROOT / "cache")
     parser.add_argument("--out", type=Path, default=ROOT / "out")
@@ -61,28 +69,32 @@ def main():
     cache = opt.cache.resolve()
     out = opt.out.resolve()
     if opt.action == "build":
-        require(not (out / "S2").exists(), "Output already exists. Pick a different --out.")
+        require(not (out / opt.variant).exists(), "Output already exists. Pick a different --out.")
     names = SOURCE if opt.action == "test" else tuple(LOCK)
     fetch(cache, names, opt.offline)
     if opt.action == "fetch":
         return
-    with tempfile.TemporaryDirectory(prefix="sp6-s2-") as td:
+    with tempfile.TemporaryDirectory(prefix="sp6-wifi-") as td:
         work = Path(td).resolve()
         inputs = work / "upstream"
         tree = work / "work"
         unpack(cache, [name for name in names if name.endswith(".zip")], inputs)
-        prepare(inputs, tree)
+        prepare(inputs, tree, opt.variant)
         translation_units(tree)
-        info = metadata(tree)
-        require(hashlib.sha256(info).hexdigest() == INFO_SHA, "Metadata mismatch")
-        for name in ("requests", "beacons", "interfaces"):
+        info = metadata(tree, opt.variant)
+        info_sha = S3_INFO_SHA if opt.variant == "S3" else INFO_SHA
+        require(hashlib.sha256(info).hexdigest() == info_sha, "Metadata mismatch")
+        tests = ["requests", "beacons", "interfaces"]
+        if opt.variant == "S3":
+            tests.append("stability")
+        for name in tests:
             subprocess.run([sys.executable, ROOT / "tests" / (name + ".py"), tree], check=True)
         for name in ("audit", "check"):
             subprocess.run([sys.executable, ROOT / "tests" / (name + ".py")], check=True)
         if opt.action == "build":
             usr, ld = toolchain(cache, inputs, work, opt.jobs)
-            executable = compile_s2(tree, usr, ld, opt.jobs)
-            export(out, executable, info, inputs)
+            executable = compile_driver(tree, usr, ld, opt.jobs, opt.variant)
+            export(out, executable, info, inputs, opt.variant, info_sha)
 
 
 if __name__ == "__main__":

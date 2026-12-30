@@ -4,9 +4,9 @@
 
 ## Project scope · 本项目分工
 
-**fernrelay** adapted an existing 88W8897 driver to the tested Surface Pro 6 configuration, wrote the [S2 patch](patches/S2.patch), packaged a Linux build, and recorded the results and limitations of the hardware tests. The original Wi-Fi implementation and the Bluetooth compatibility plugin belong to their respective upstream projects.
+**fernrelay** adapted an existing 88W8897 driver to the tested Surface Pro 6 configuration, wrote the [S2 patch](patches/S2.patch) and [S3 trial changes](patches/S3.patch), packaged a Linux build, and recorded the results and limitations of the hardware tests. The original Wi-Fi implementation and the Bluetooth compatibility plugin belong to their respective upstream projects.
 
-**fernrelay** 的工作包括移植已有的 88W8897 驱动、制作 S2 补丁、整理 Linux 构建和检查工具、记录实机结果与已知问题。原始 Wi-Fi 驱动和蓝牙兼容组件由以下上游作者开发。这里的「系统菜单」指从 macOS 的 Wi-Fi 界面操作第三方驱动。
+**fernrelay** 的工作包括移植已有的 88W8897 驱动、制作 [S2](patches/S2.patch) 与 [S3](patches/S3.patch) 补丁、整理 Linux 构建和检查工具、记录实机结果与已知问题。原始 Wi-Fi 驱动和蓝牙兼容组件由以下上游作者开发。这里的「系统菜单」指从 macOS 的 Wi-Fi 界面操作第三方驱动。
 
 ## Wireless source · 无线驱动源码
 
@@ -15,9 +15,11 @@
 | [Xiufeng-dev/AirportMarvell · 70fba6352](https://github.com/Xiufeng-dev/AirportMarvell/tree/70fba6352453e62bf5bef9fa62e5a04efad34bcd) | Base 88W8897 controller, HAL, overlay, firmware wrapper and import scripts. 原有的系统菜单驱动、硬件抽象层、固件封装与源码导入工具。 |
 | [laobamac/itlwm · 83c423ec5](https://github.com/laobamac/itlwm/tree/83c423ec5e9791d4f0a5a42cc97e98133642230a) | Shared Tahoe WCL, Skywalk and net80211 sources used for this build. 本次构建实际使用的 Tahoe 无线接口与共享源码。 |
 | [OpenIntelWireless/itlwm](https://github.com/OpenIntelWireless/itlwm/tree/v2.2.0) · [OpenBSD](https://github.com/openbsd/src/tree/master/sys/net80211) | Original AirportItlwm, itl80211 and net80211 lineage. 感谢 zxystd 和上游贡献者维护的基础代码。 |
-| [Linux mwifiex](https://github.com/torvalds/linux/tree/master/drivers/net/wireless/marvell/mwifiex) | Marvell firmware command and data-path reference acknowledged upstream. 固件命令和数据路径实现参考。 |
+| [Linux mwifiex](https://github.com/torvalds/linux/tree/master/drivers/net/wireless/marvell/mwifiex) | Marvell command and data-path reference. For S3 see the [event handler](https://github.com/torvalds/linux/blob/master/drivers/net/wireless/marvell/mwifiex/sta_event.c) and [firmware definitions](https://github.com/torvalds/linux/blob/master/drivers/net/wireless/marvell/mwifiex/fw.h). 固件命令、事件与数据路径参考。 |
 | [Eric Chan / Ersiter](https://github.com/Ersiter/Eric-AirportItlwm) | Credited by AirportMarvell for interface guidance. 上游致谢的 macOS 接口指导。 |
 | Marvell International Ltd. | `pcie8897_uapsta.bin` in the upstream archive, subject to the [Marvell firmware terms](notices/AirportMarvell.md). 固件属于第三方，单独适用其许可。 |
+
+Further reading on the system Wi-Fi interface · 系统无线接口的背景资料　[ForbiddenItlwm, How it works](https://github.com/retropineaple/ForbiddenItlwm/blob/main/docs/HOW-IT-WORKS.md).
 
 ## Bluetooth and device setup · 蓝牙和实机环境
 
@@ -35,7 +37,7 @@
 
 ## Redistribution · 分发边界
 
-[GPL-2.0-only](LICENSE) applies to this project's patch and tools. The build preserves original notices and adds a dated modification notice to the eleven changed source files. The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
+[GPL-2.0-only](LICENSE) applies to this project's patches and tools. The build preserves original notices and adds a dated modification notice to changed source files (eleven in the S2 patch and twelve in the incremental S3 patch, with overlap). The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
 
 The public Git tree ships no firmware or compiled kernel extension. A **local build embeds unmodified firmware** for Marvell silicon. Keep its notice and disclaimer with any permitted redistribution and respect the separate terms. Anyone redistributing compiled GPL-covered code should also provide the complete corresponding source and necessary scripts under the applicable license.
 

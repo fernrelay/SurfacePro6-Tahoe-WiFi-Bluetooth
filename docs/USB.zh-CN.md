@@ -1,6 +1,6 @@
 # 用独立 U 盘测试
 
-[返回简介](../README.zh-CN.md) · [English](USB.md) · [构建和检查细节](S2.md)
+[返回简介](../README.zh-CN.md) · [English](USB.md) · [构建和检查细节](S2.md) · [S3 断联测试](S3.md)
 
 本指南只改无线网络和蓝牙。适合已经能启动 Tahoe 26.7.5 的 Surface Pro 6。驱动调用了 macOS 私有接口，下文的 Darwin 版本范围只控制 OpenCore 何时加载驱动。目前仅实测 **25G450**，系统更新后接口可能改变。
 
@@ -52,7 +52,7 @@ ocvalidate "/path/to/EFI/OC/config.plist"
 bash tools/check
 ```
 
-3. 检查 `S2 marker  1`、无线接口和 IPv4 默认路由。实测机接口为 `en2`，其他机器编号可能不同。VPN、纯 IPv6 网络或额外网卡会影响路由检查。
+3. 检查 `Driver  S2`、无线接口和 IPv4 默认路由。实测机接口为 `en2`，其他机器编号可能不同。VPN、纯 IPv6 网络或额外网卡会影响路由检查。
 4. 蓝牙部分核对 `Marvell USB 1286:204c  1`、`BlueToolFixup  1`、`Bluetooth  on` 和 `USB transport  1`。加载兼容组件后，系统信息可能显示 `THIRD_PARTY_DONGLE`，还需一起看 USB 设备 ID。配对耳机后离开蓝牙页面，先播放本地音频，再播放在线视频。试一下耳机放回盒子后取出能否重连。
 5. 复查键盘、触控板、触屏和电池读数，正常关机后再从 U 盘冷启动一次。确认不借助独立应用也能自动重连。保留这只 U 盘用于测试。以上步骤不会自动替换内置引导。
 

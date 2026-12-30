@@ -63,6 +63,8 @@ struct Marvell8897 {
  ieee80211com *get80211Controller(){return &fSoftc.ic;}
  bool sp6HardwareReady()const;
  bool sp6RequestScan();
+ bool sp6BeginRefresh(unsigned) {return false;}
+ void sp6EndRefresh(unsigned) {}
  void sp6Ready();
 };
 struct timer{
@@ -75,6 +77,7 @@ struct AirportMarvellSkywalkInterface {
  Marvell8897 *fHalService;
  timer* scanSource;
  unsigned sp6Requests=0,sp6Sweeps=0,sp6Results=0,sp6Done=0,sp6Dropped=0;
+ unsigned sp6ScanId=0,sp6ScanSeq=0,sp6Background=0;
  bool scanPending=false,scanCompleted=false,scanSkipCompletion=false,joinPending=false,wclStopping=false;
  IOReturn beginWCLScan(apple80211ScanRequest*);
  void finishWCLScan(IOReturn);

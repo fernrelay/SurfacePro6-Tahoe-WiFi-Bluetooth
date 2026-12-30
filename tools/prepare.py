@@ -16,6 +16,11 @@ INFO_SHA = "a9d9e5888f97556f0551dbbaf962647237b1011a9ae9163937e2053197d96e2d"
 KEXT_SHA = "1fc4dbf6e74263d5f5ef9be23d78cbdd51737dccbfa4157a28f8738396f37fff"
 FW_SHA = "749524a74f33fb2b0cb96ca53996c3222ceb3ba5268d2ab383df5c90fb14d808"
 BUILD = "_SP6-S2-70fba6352"
+S3_PATCH = ROOT / "patches" / "S3.patch"
+S3_PATCH_SHA = "d7a2a24d1e3d6f35634378148e2125824c5308e951fe2d2d0720c57524433f5d"
+S3_INFO_SHA = "d81778021c4310d244be6e37530ef73f607b816c2825e174b12052cd511d9229"
+S3_KEXT_SHA = "5e652060479d3877f3cdb56874b307e98b5f5ed13633d2d535f65b88fa4495eb"
+S3_BUILD = "_SP6-S3-70fba6352"
 
 MODULE = """#include <mach/mach_types.h>
 #include <mach/kmod.h>
@@ -28,7 +33,8 @@ __private_extern__ int _kext_apple_cc = 1;
 """
 
 
-def prepare(inputs, tree):
+def prepare(inputs, tree, variant="S2"):
+    require(variant in ("S2", "S3"), "Unsupported variant")
     tree.mkdir()
     upstream = inputs / "tahoe"
     kext = upstream / "kext/Marvell8897AirportNative"
@@ -77,6 +83,24 @@ def prepare(inputs, tree):
                 )
     (tree / "module.c").write_text(MODULE)
     print("Applied the S2 changes to 11 files without fuzz or offsets", flush=True)
+    if variant == "S3":
+        require(digest(S3_PATCH) == S3_PATCH_SHA, "Check your S3 patch before rebuilding")
+        with S3_PATCH.open("rb") as patch:
+            result = subprocess.run(
+                ["patch", "--batch", "--forward", "--fuzz=0", "-p1"],
+                check=False,
+                cwd=tree,
+                stdin=patch,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+        require(
+            result.returncode == 0
+            and "offset" not in result.stdout
+            and result.stdout.count("patching file ") == 12,
+            "S3 patch did not apply exactly\n" + result.stdout,
+        )
+        print("Applied the S3 trial patch to 12 files without fuzz or offsets", flush=True)
 
 
 def translation_units(tree):
@@ -84,9 +108,9 @@ def translation_units(tree):
     project = (tree / "AirportMarvell.xcodeproj/project.pbxproj").read_text()
     files = dict(re.findall(r'(\w{24}) = \{isa = PBXFileReference; path = "([^"]+)"', project))
     keys = dict(re.findall(r"(\w{24}) = \{isa = PBXBuildFile; fileRef = (\w{24});", project))
-    group = project.split("2066348F3AF74951476AA36D = {isa = PBXSourcesBuildPhase;")[1].split(
-        ");"
-    )[0]
+    group = project.split("2066348F3AF74951476AA36D = {isa = PBXSourcesBuildPhase;")[1].split(");")[
+        0
+    ]
     names = [files[keys[k]] for k in re.findall(r"(\w{24}),", group)]
     require(
         len(names) == 77 and len({Path(x).stem for x in names}) == 77, "Unexpected target layout"
@@ -96,7 +120,7 @@ def translation_units(tree):
     return names + ["module.c"]
 
 
-def metadata(tree):
+def metadata(tree, variant="S2"):
     """Expand upstream's template and reproduce the dependency order of the S2 test."""
     fields = {
         "DEVELOPMENT_LANGUAGE": "en",
@@ -119,4 +143,6 @@ def metadata(tree):
     )
     info = plistlib.loads(plistlib.dumps(info))
     info["OSBundleLibraries"]["com.apple.driver.AppleACPIPlatform"] = "6.1"
+    if variant == "S3":
+        info.update(AirportMarvellBuild=S3_BUILD, SP6Trial="Tahoe 25G450 S3 USB trial")
     return plistlib.dumps(info, sort_keys=False)

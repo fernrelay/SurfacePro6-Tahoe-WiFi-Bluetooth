@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the wireless section of an offline OC directory with the tested S2 recipe."""
+"""Compare a copy of OC against the S2 or experimental S3 wireless recipe."""
 
 # SPDX-License-Identifier: GPL-2.0-only
 import argparse
@@ -13,7 +13,7 @@ from xml.parsers.expat import ExpatError
 if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.prepare import INFO_SHA, KEXT_SHA
+from tools.prepare import INFO_SHA, KEXT_SHA, S3_INFO_SHA, S3_KEXT_SHA
 
 APPLE = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 S2 = "com.xiufeng-dev.AirportMarvell"
@@ -39,7 +39,7 @@ def matches(path, sha):
         return hashlib.file_digest(f, "sha256").hexdigest() == sha
 
 
-def audit(root):
+def audit(root, variant="S2"):
     """Only print named checks. Never echo a plist field or path from the input."""
     root = root.resolve(strict=True)
     cfg = plistlib.loads(inside(root, "config.plist").read_bytes())
@@ -89,8 +89,13 @@ def audit(root):
         if USB in entries and MAP in entries
         else "[note] Verify your own internal USB port mapping"
     )
+    if variant not in ("S2", "S3"):
+        raise ValueError
+    wifi_path, wifi_sha, metadata_sha = (
+        ("SP6W3", S3_KEXT_SHA, S3_INFO_SHA) if variant == "S3" else ("SP6W2", KEXT_SHA, INFO_SHA)
+    )
     for bid, label, exe, sha in (
-        (S2, "SP6W2", "AirportMarvell", KEXT_SHA),
+        (S2, wifi_path, "AirportMarvell", wifi_sha),
         (FIX, "BlueToolFixup", "BlueToolFixup", BT_SHA),
     ):
         _, entry, fields, bundle, info = entries[bid][0]
@@ -109,7 +114,7 @@ def audit(root):
         )
         check(label + " executable SHA-256", matches(inside(bundle, entry["ExecutablePath"]), sha))
         if bid == S2:
-            check("S2 Info.plist SHA-256", matches(info, INFO_SHA))
+            check(variant + " Info.plist SHA-256", matches(info, metadata_sha))
         else:
             check("BlueToolFixup 2.7.2", fields["CFBundleVersion"] == "2.7.2")
     args = cfg["NVRAM"]["Add"].get(APPLE, {}).get("boot-args", "").split()
@@ -125,10 +130,11 @@ def audit(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("oc", type=Path, help="Path to the OC directory in a test copy")
+    parser.add_argument("--variant", type=str.upper, choices=("S2", "S3"), default="S2")
     options = parser.parse_args()
-    print("S2 reference comparison only. Run ocvalidate separately.")
+    print(f"{options.variant} reference comparison only. Run ocvalidate separately.")
     try:
-        valid = audit(options.oc)
+        valid = audit(options.oc, options.variant)
     except (
         KeyError,
         AttributeError,

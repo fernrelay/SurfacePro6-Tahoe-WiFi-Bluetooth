@@ -9,25 +9,41 @@ if [ "$#" -ne 0 ] || [ "$(uname -s)" != Darwin ] || [ "$EUID" -eq 0 ]; then
     exit 2
 fi
 
-echo 'Surface Pro 6  |  S2  |  read-only checks  (- = unavailable)'
+echo 'Surface Pro 6  |  read-only wireless checks  (- = unavailable)'
 build=$(sw_vers -buildVersion 2>/dev/null || true)
 case "$build" in ''|*[!A-Za-z0-9]*) build='-';; esac
 printf 'macOS build  %.12s\n' "$build"
 values=$(ioreg -l -w0 2>/dev/null | awk -F '"' '
-    $2=="SP6.WCL.build" && $4=="S2" {s=1}
+    $2=="SP6.WCL.build" && ($4=="S2" || $4=="S3") {s=$4; seen++}
     $2 ~ /^SP6[.]WCL[.](service|ready|requests|results|done|dropped|links|addressOK)$/ {
         x=$3; sub(/^ *= */,"",x); sub(/ *$/,"",x)
         if (x~/^[0-9]+$/ && length(x)<=10) a[$2]=x
     }
     function field(k) {k="SP6.WCL." k; if(k in a) return a[k]; return "-"}
-    END {print s+0,field("service"),field("ready"),field("requests"),field("results"),
+    END {if (seen!=1) s="-"; print s,field("service"),field("ready"),field("requests"),field("results"),
                field("done"),field("dropped"),field("links"),field("addressOK")}
 ') || values='- - - - - - - - -'
 read -r tag service ready requests results donecount dropped links address <<< "$values"
-printf 'S2 marker  %s   service  %s   ready  %s\n' "$tag" "$service" "$ready"
+printf 'Driver  %s   service  %s   ready  %s\n' "$tag" "$service" "$ready"
 printf 'Scan requests  %s   submitted records  %s   completed  %s   dropped  %s\n' \
     "$requests" "$results" "$donecount" "$dropped"
 printf 'Completed links  %s   address sync  %s\n' "$links" "$address"
+if [ "$tag" = S3 ]; then
+    ioreg -l -w0 2>/dev/null | awk -F '"' '
+        $2 ~ /^(SP6[.]S3[.](leave|same|change|timeout|failed|abort|late|down|samples|lqm|pre|fwLoss|bgDone|bgFail|tx|rx)|mw8897[.]wpa[.]retireCount)$/ {
+            k=$2; sub(/^.*[.]/,"",k)
+            v=$3; sub(/^[[:space:]]*=[[:space:]]*/,"",v); sub(/[[:space:]]*$/,"",v)
+            if (v~/^[0-9]+$/ && length(v)<=18) {a[k]=v; n[k]++}
+        }
+        function f(k){if (n[k]==1) return a[k]; return "-"}
+        END {
+            print "Leave",f("leave")," same AP",f("same")," change",f("change")," cancelled",f("abort")," late abort",f("late")
+            print "Join timeout",f("timeout")," failure",f("failed")," link down",f("down")," retired",f("retireCount")
+            print "Firmware warnings",f("pre")," losses",f("fwLoss")," connected scans",f("bgDone")," unsuccessful",f("bgFail")
+            print "Samples",f("samples")," quality reports",f("lqm")," TX",f("tx")," RX",f("rx")
+        }
+    ' || echo 'S3 readings unavailable.'
+fi
 
 port=$(networksetup -listallhardwareports 2>/dev/null | awk '
     /^Hardware Port:/ {wifi=($0 ~ /: (Wi-Fi|AirPort)$/)}

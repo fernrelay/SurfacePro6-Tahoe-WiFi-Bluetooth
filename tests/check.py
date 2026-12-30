@@ -60,7 +60,7 @@ def test(shell, awk):
 
     valid = run()
     for value in (
-        "S2 marker  1",
+        "Driver  S2",
         "Completed links  1",
         "requests  6",
         "submitted records  9",
@@ -81,14 +81,28 @@ def test(shell, awk):
             )
         }
     )
-    assert "S2 marker  -" in run({"ioreg": None})
+    assert "Driver  -" in run({"ioreg": None})
     assert "Bluetooth  -" in run({"system_profiler": None})
-    assert "S2 marker  0" in run({"ioreg": REGISTRY.replace('"S2"', '"D1"')})
+    assert "Driver  -" in run({"ioreg": REGISTRY.replace('"S2"', '"D1"')})
+    s3 = (
+        REGISTRY.replace('"S2"', '"S3"')
+        + """
+    "SP6.S3.same" = 2
+    "SP6.S3.rx" = 10737418240
+    "SP6.S3.tx" = "REDACT_ME"
+    "SP6.S3.unknown" = "REDACT_ME"
+    "mw8897.wpa.retireCount" = 3
+"""
+    )
+    candidate = run({"ioreg": s3})
+    assert "Driver  S3" in candidate and "same AP 2" in candidate
+    assert "retired 3" in candidate and "TX -  RX 10737418240" in candidate
+    assert "Driver  -" in run({"ioreg": s3 + REGISTRY})
     assert "links  -" in run({"ioreg": REGISTRY.replace('links" = 1', 'links" = REDACT_ME')})
     run(args=("extra",), code=2)
     run(uid=0, code=2)
     run({"uname": "Linux"}, code=2)
-    print(f"{Path(shell).name} / {Path(awk).name}: 12 synthetic reporter cases passed.")
+    print(f"{Path(shell).name} / {Path(awk).name}: 14 synthetic reporter cases passed.")
 
 
 if __name__ == "__main__":
