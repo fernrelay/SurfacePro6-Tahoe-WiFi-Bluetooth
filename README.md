@@ -9,7 +9,7 @@ On one Surface Pro 6 running **macOS Tahoe 26.7.5 (25G450)**, the built-in Marve
 > [!WARNING]
 > **S2 can disconnect repeatedly, roughly every two minutes on one Surface.** Wi-Fi stayed on and the problem continued with System Settings closed. Selecting the network again restored connectivity. Automatic reconnect at boot worked, but recovery after a drop was unreliable. [Measurements](docs/S2.md#disconnects) · [Recovery](docs/USB.md#if-something-goes-wrong).
 
-**Investigating dropouts** · The [opt-in S3 USB trial](docs/S3.md) changes how the driver handles connection requests, reports traffic and processes scans. S2 remains the default build for comparison. Keep your working boot path.
+**Investigating dropouts** · The [opt-in S3 USB trial](docs/S3.md) changes how the driver handles connection requests, reports traffic and processes scans. S2 remains the default build for comparison. In one ten-minute S3 test, Wi-Fi disconnected once and recovered automatically. Keep your working boot path.
 
 ## What worked on the test device
 
