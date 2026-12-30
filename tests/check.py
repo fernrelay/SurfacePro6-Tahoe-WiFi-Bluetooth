@@ -107,10 +107,36 @@ def test(shell, awk):
     assert "Last firmware loss event -  reason 16" in run({"ioreg": hidden})
     assert "Driver  -" in run({"ioreg": s3 + REGISTRY})
     assert "links  -" in run({"ioreg": REGISTRY.replace('links" = 1', 'links" = REDACT_ME')})
+    s4 = (
+        s3.replace('"S3"', '"S4"')
+        + """
+    "SP6.S4.received" = 2
+    "SP6.S4.checked" = 2
+    "SP6.S4.installed" = 1
+    "SP6.S4.reused" = 1
+    "SP6.S4.sent" = 2
+    "SP6.S4.invalid" = 0
+    "SP6.S4.stale" = 0
+    "SP6.S4.inactive" = 0
+    "SP6.S4.installFail" = 0
+    "SP6.S4.sendFail" = 0
+    "SP6.S4.other" = "REDACT_ME"
+"""
+    )
+    report = run({"ioreg": s4})
+    assert "Driver  S4" in report and "Last firmware loss event 8" in report
+    assert "Group updates received 2  checked 2  installed 1  reused 1  replies queued 2" in report
+    assert "Invalid 0  stale 0  inactive 0  install failures 0  send failures 0" in report
+    assert "Group updates" not in candidate and "Group updates" not in valid
+    duplicate4 = s4 + '   "SP6.S4.sent" = 10\n'
+    assert "replies queued -" in run({"ioreg": duplicate4})
+    for bad in ("4294967296", "-1", '"REDACT_ME"', "12345678901234567890"):
+        data = s4.replace('S4.received" = 2', 'S4.received" = ' + bad)
+        assert "Group updates received -" in run({"ioreg": data})
     run(args=("extra",), code=2)
     run(uid=0, code=2)
     run({"uname": "Linux"}, code=2)
-    print(f"{Path(shell).name} / {Path(awk).name}: 16 synthetic reporter cases passed.")
+    print(f"{Path(shell).name} / {Path(awk).name}: 22 synthetic reporter cases passed.")
 
 
 if __name__ == "__main__":

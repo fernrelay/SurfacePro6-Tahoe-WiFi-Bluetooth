@@ -14,7 +14,7 @@ build=$(sw_vers -buildVersion 2>/dev/null || true)
 case "$build" in ''|*[!A-Za-z0-9]*) build='-';; esac
 printf 'macOS build  %.12s\n' "$build"
 values=$(ioreg -l -w0 2>/dev/null | awk -F '"' '
-    $2=="SP6.WCL.build" && ($4=="S2" || $4=="S3") {s=$4; seen++}
+    $2=="SP6.WCL.build" && ($4=="S2" || $4=="S3" || $4=="S4") {s=$4; seen++}
     $2 ~ /^SP6[.]WCL[.](service|ready|requests|results|done|dropped|links|addressOK)$/ {
         x=$3; sub(/^ *= */,"",x); sub(/ *$/,"",x)
         if (x~/^[0-9]+$/ && length(x)<=10) a[$2]=x
@@ -28,7 +28,7 @@ printf 'Driver  %s   service  %s   ready  %s\n' "$tag" "$service" "$ready"
 printf 'Scan requests  %s   submitted records  %s   completed  %s   dropped  %s\n' \
     "$requests" "$results" "$donecount" "$dropped"
 printf 'Completed links  %s   address sync  %s\n' "$links" "$address"
-if [ "$tag" = S3 ]; then
+if [ "$tag" = S3 ] || [ "$tag" = S4 ]; then
     ioreg -l -w0 2>/dev/null | awk -F '"' '
         $2 ~ /^(SP6[.]S3[.](leave|same|change|timeout|failed|abort|late|down|samples|lqm|pre|fwLoss|eid|reason|bgDone|bgFail|tx|rx)|mw8897[.]wpa[.]retireCount)$/ {
             k=$2; sub(/^.*[.]/,"",k)
@@ -43,7 +43,21 @@ if [ "$tag" = S3 ]; then
             print "Last firmware loss event",f("eid")," reason",f("reason")
             print "Samples",f("samples")," quality reports",f("lqm")," TX",f("tx")," RX",f("rx")
         }
-    ' || echo 'S3 readings unavailable.'
+    ' || echo 'Link readings unavailable.'
+fi
+if [ "$tag" = S4 ]; then
+    ioreg -l -w0 2>/dev/null | awk -F '"' '
+        $2 ~ /^SP6[.]S4[.](received|checked|installed|reused|sent|invalid|stale|inactive|installFail|sendFail)$/ {
+            k=$2; sub(/^SP6[.]S4[.]/,"",k); n[k]++
+            v=$3; sub(/^[[:space:]]*=[[:space:]]*/,"",v); sub(/[[:space:]]*$/,"",v)
+            if (v~/^[0-9]+$/ && length(v)<=10 && v+0<=4294967295) a[k]=v
+        }
+        function f(k){if (n[k]==1 && k in a) return a[k]; return "-"}
+        END {
+            print "Group updates received",f("received")," checked",f("checked")," installed",f("installed")," reused",f("reused")," replies queued",f("sent")
+            print "Invalid",f("invalid")," stale",f("stale")," inactive",f("inactive")," install failures",f("installFail")," send failures",f("sendFail")
+        }
+    ' || echo 'S4 readings unavailable.'
 fi
 
 port=$(networksetup -listallhardwareports 2>/dev/null | awk '

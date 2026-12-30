@@ -22,6 +22,12 @@ S3_INFO_SHA = "d81778021c4310d244be6e37530ef73f607b816c2825e174b12052cd511d9229"
 S3_KEXT_SHA = "5e652060479d3877f3cdb56874b307e98b5f5ed13633d2d535f65b88fa4495eb"
 S3_BUILD = "_SP6-S3-70fba6352"
 
+S4_PATCH = ROOT / "patches" / "S4.patch"
+S4_PATCH_SHA = "45af8adbbdeac85e8b8421c3b45b5a90bf9542f0f5f72d5d3f330c0bdddab758"
+S4_INFO_SHA = "2ab2d094d5a6a849483d777567b834df5c6baaf52d24b653e96d2c2610634cd0"
+S4_KEXT_SHA = "2894045ccddb3bcc74a7c3b0d9fb6d2c344aa2c0007d3dbbf6eee120cee607c1"
+S4_BUILD = "_SP6-S4-70fba6352"
+
 MODULE = """#include <mach/mach_types.h>
 #include <mach/kmod.h>
 extern kern_return_t _start(kmod_info_t *, void *);
@@ -34,7 +40,7 @@ __private_extern__ int _kext_apple_cc = 1;
 
 
 def prepare(inputs, tree, variant="S2"):
-    require(variant in ("S2", "S3"), "Unsupported variant")
+    require(variant in ("S2", "S3", "S4"), "Unsupported variant")
     tree.mkdir()
     upstream = inputs / "tahoe"
     kext = upstream / "kext/Marvell8897AirportNative"
@@ -83,9 +89,14 @@ def prepare(inputs, tree, variant="S2"):
                 )
     (tree / "module.c").write_text(MODULE)
     print("Applied the S2 changes to 11 files without fuzz or offsets", flush=True)
-    if variant == "S3":
-        require(digest(S3_PATCH) == S3_PATCH_SHA, "Check your S3 patch before rebuilding")
-        with S3_PATCH.open("rb") as patch:
+    for label, path, expected, count in [
+        ("S3", S3_PATCH, S3_PATCH_SHA, 12),
+        ("S4", S4_PATCH, S4_PATCH_SHA, 6),
+    ]:
+        if variant == "S2":
+            break
+        require(digest(path) == expected, f"Check your {label} patch before rebuilding")
+        with path.open("rb") as patch:
             result = subprocess.run(
                 ["patch", "--batch", "--forward", "--fuzz=0", "-p1"],
                 check=False,
@@ -97,10 +108,12 @@ def prepare(inputs, tree, variant="S2"):
         require(
             result.returncode == 0
             and "offset" not in result.stdout
-            and result.stdout.count("patching file ") == 12,
-            "S3 patch did not apply exactly\n" + result.stdout,
+            and result.stdout.count("patching file ") == count,
+            f"{label} patch did not apply exactly\n" + result.stdout,
         )
-        print("Applied the S3 trial patch to 12 files without fuzz or offsets", flush=True)
+        print(f"Applied {label} to {count} files without fuzz or offsets", flush=True)
+        if label == variant:
+            break
 
 
 def translation_units(tree):
@@ -145,4 +158,6 @@ def metadata(tree, variant="S2"):
     info["OSBundleLibraries"]["com.apple.driver.AppleACPIPlatform"] = "6.1"
     if variant == "S3":
         info.update(AirportMarvellBuild=S3_BUILD, SP6Trial="Tahoe 25G450 S3 USB trial")
+    if variant == "S4":
+        info.update(AirportMarvellBuild=S4_BUILD, SP6Trial="Tahoe 25G450 S4 USB trial")
     return plistlib.dumps(info, sort_keys=False)

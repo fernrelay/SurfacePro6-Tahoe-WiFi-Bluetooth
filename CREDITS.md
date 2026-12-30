@@ -4,9 +4,9 @@
 
 ## Project scope · 本项目分工
 
-**fernrelay** adapted an existing 88W8897 driver to the tested Surface Pro 6 configuration, wrote the [S2 patch](patches/S2.patch) and [S3 trial changes](patches/S3.patch), packaged a Linux build, and recorded the results and limitations of the hardware tests. The original Wi-Fi implementation and the Bluetooth compatibility plugin belong to their respective upstream projects.
+**fernrelay** adapted an existing 88W8897 driver to the tested Surface Pro 6 configuration, wrote the [S2 patch](patches/S2.patch), [S3 connection changes](patches/S3.patch) and [S4 group key update](patches/S4.patch), packaged a Linux build, and recorded the results and limitations of the hardware tests. The original Wi-Fi implementation and the Bluetooth compatibility plugin belong to their respective upstream projects.
 
-**fernrelay** 的工作包括移植已有的 88W8897 驱动、制作 [S2](patches/S2.patch) 与 [S3](patches/S3.patch) 补丁、整理 Linux 构建和检查工具、记录实机结果与已知问题。原始 Wi-Fi 驱动和蓝牙兼容组件由以下上游作者开发。这里的「系统菜单」指从 macOS 的 Wi-Fi 界面操作第三方驱动。
+**fernrelay** 的工作包括移植已有的 88W8897 驱动、制作 [S2](patches/S2.patch)、[S3](patches/S3.patch) 与 [S4](patches/S4.patch) 补丁、整理 Linux 构建和检查工具、记录实机结果与已知问题。原始 Wi-Fi 驱动和蓝牙兼容组件由以下上游作者开发。这里的「系统菜单」指从 macOS 的 Wi-Fi 界面操作第三方驱动。
 
 ## Wireless source · 无线驱动源码
 
@@ -37,7 +37,7 @@ Further reading on the system Wi-Fi interface · 系统无线接口的背景资�
 
 ## Redistribution · 分发边界
 
-[GPL-2.0-only](LICENSE) applies to this project's patches and tools. The build preserves original notices and adds a dated modification notice to changed source files (eleven in the S2 patch and twelve in the incremental S3 patch, with overlap). The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
+[GPL-2.0-only](LICENSE) applies to this project's patches and tools. The build preserves original notices and adds a dated modification notice to changed source files (eleven files in S2, twelve in S3 and six in S4, with overlap). The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
 
 The public Git tree ships no firmware or compiled kernel extension. A **local build embeds unmodified firmware** for Marvell silicon. Keep its notice and disclaimer with any permitted redistribution and respect the separate terms. Anyone redistributing compiled GPL-covered code should also provide the complete corresponding source and necessary scripts under the applicable license.
 

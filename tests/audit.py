@@ -59,7 +59,14 @@ def main(root):
     add("BlueToolFixup", "BlueToolFixup", audit.FIX, "2.7.2")
     exe = hashlib.sha256(b"synthetic").hexdigest()
     with patch.multiple(
-        audit, INFO_SHA=meta, KEXT_SHA=exe, BT_SHA=exe, S3_INFO_SHA=meta, S3_KEXT_SHA=exe
+        audit,
+        INFO_SHA=meta,
+        KEXT_SHA=exe,
+        BT_SHA=exe,
+        S3_INFO_SHA=meta,
+        S3_KEXT_SHA=exe,
+        S4_INFO_SHA=meta,
+        S4_KEXT_SHA=exe,
     ):
         run(True)
         run(False, "S3")
@@ -67,6 +74,22 @@ def main(root):
         run(False, "S3")
         entries[1]["Enabled"] = False
         run(True, "S3")
+        run(False, "S4")
+        add("SP6W4", "AirportMarvell", audit.S2, "1.1.0")
+        run(False, "S4")
+        entries[-2]["Enabled"] = False
+        run(True, "S4")
+        run(False, "S3")
+        run(False, "S2")
+        info = kexts / "SP6W4.kext/Contents/Info.plist"
+        original = info.read_bytes()
+        info.write_bytes(original + b" ")
+        run(False, "S4")
+        info.write_bytes(original)
+        (kexts / "SP6W4.kext/Contents/MacOS/AirportMarvell").write_bytes(b"changed")
+        run(False, "S4")
+        entries.pop()
+        entries[-1]["Enabled"] = True
         run(False)
         (kexts / "SP6W3.kext/Contents/MacOS/AirportMarvell").write_bytes(b"changed")
         run(False, "S3")
@@ -94,7 +117,7 @@ def main(root):
             pass
         else:
             raise AssertionError("Unexpected path accepted")
-    print("13 offline OC comparison cases passed.")
+    print("20 offline OC comparison cases passed.")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a copy of OC against the S2 or experimental S3 wireless recipe."""
+"""Compare a copy of OC against the S2, S3 or S4 wireless recipe."""
 
 # SPDX-License-Identifier: GPL-2.0-only
 import argparse
@@ -13,7 +13,7 @@ from xml.parsers.expat import ExpatError
 if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.prepare import INFO_SHA, KEXT_SHA, S3_INFO_SHA, S3_KEXT_SHA
+from tools.prepare import INFO_SHA, KEXT_SHA, S3_INFO_SHA, S3_KEXT_SHA, S4_INFO_SHA, S4_KEXT_SHA
 
 APPLE = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 S2 = "com.xiufeng-dev.AirportMarvell"
@@ -89,11 +89,13 @@ def audit(root, variant="S2"):
         if USB in entries and MAP in entries
         else "[note] Verify your own internal USB port mapping"
     )
-    if variant not in ("S2", "S3"):
+    if variant not in ("S2", "S3", "S4"):
         raise ValueError
-    wifi_path, wifi_sha, metadata_sha = (
-        ("SP6W3", S3_KEXT_SHA, S3_INFO_SHA) if variant == "S3" else ("SP6W2", KEXT_SHA, INFO_SHA)
-    )
+    wifi_path, wifi_sha, metadata_sha = {
+        "S2": ("SP6W2", KEXT_SHA, INFO_SHA),
+        "S3": ("SP6W3", S3_KEXT_SHA, S3_INFO_SHA),
+        "S4": ("SP6W4", S4_KEXT_SHA, S4_INFO_SHA),
+    }[variant]
     for bid, label, exe, sha in (
         (S2, wifi_path, "AirportMarvell", wifi_sha),
         (FIX, "BlueToolFixup", "BlueToolFixup", BT_SHA),
@@ -130,7 +132,7 @@ def audit(root, variant="S2"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("oc", type=Path, help="Path to the OC directory in a test copy")
-    parser.add_argument("--variant", type=str.upper, choices=("S2", "S3"), default="S2")
+    parser.add_argument("--variant", type=str.upper, choices=("S2", "S3", "S4"), default="S2")
     options = parser.parse_args()
     print(f"{options.variant} reference comparison only. Run ocvalidate separately.")
     try:

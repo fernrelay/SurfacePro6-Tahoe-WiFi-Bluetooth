@@ -7,7 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tools.inputs import LOCK, digest, require
-from tools.prepare import BUILD, KEXT_SHA, S3_BUILD, S3_KEXT_SHA, translation_units
+from tools.prepare import (
+    BUILD,
+    KEXT_SHA,
+    S3_BUILD,
+    S3_KEXT_SHA,
+    S4_BUILD,
+    S4_KEXT_SHA,
+    translation_units,
+)
 
 TARGET = "x86_64-apple-darwin"
 CFLAGS = [
@@ -147,10 +155,9 @@ def toolchain(cache, inputs, work, jobs):
 
 
 def compile_driver(tree, usr, ld, jobs, variant):
-    require(variant in ("S2", "S3"), "Unknown driver variant")
-    flags_cpp = CXXFLAGS
-    if variant == "S3":
-        flags_cpp = [flag.replace(BUILD, S3_BUILD) for flag in CXXFLAGS]
+    require(variant in ("S2", "S3", "S4"), "Unknown driver variant")
+    marker = {"S2": BUILD, "S3": S3_BUILD, "S4": S4_BUILD}[variant]
+    flags_cpp = [flag.replace(BUILD, marker) for flag in CXXFLAGS]
     units = translation_units(tree)
     tc = usr / "bin"
     env = dict(
@@ -209,7 +216,7 @@ def compile_driver(tree, usr, ld, jobs, variant):
     )
     path = tree / "AirportMarvell.bin"
     got = digest(path)
-    expected = S3_KEXT_SHA if variant == "S3" else KEXT_SHA
+    expected = {"S2": KEXT_SHA, "S3": S3_KEXT_SHA, "S4": S4_KEXT_SHA}[variant]
     require(got == expected, f"Executable differs from the {variant} reference: {got}")
     print(f"Verified {variant} executable  {got}", flush=True)
     return path

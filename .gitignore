@@ -11,6 +11,7 @@
 !/docs/*.md
 !/patches/S2.patch
 !/patches/S3.patch
+!/patches/S4.patch
 !/tools/*.py
 !/tools/check
 !/tests/*.py
