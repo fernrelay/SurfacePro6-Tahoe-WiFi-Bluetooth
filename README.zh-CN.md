@@ -7,7 +7,7 @@
 **S2 是基于 [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) 的实验性补丁**，使用 [laobamac/itlwm](https://github.com/laobamac/itlwm) 提供的 Tahoe 无线接口。蓝牙沿用 [Acidanthera 的 BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2)。这里公开 Wi-Fi 补丁、可复现构建工具和蓝牙配置方法。请自行准备可启动的 OpenCore 和适合本机的 USB 映射。
 
 > [!WARNING]
-> **S2 在使用中会偶发 Wi-Fi 断联。** 实测时 Wi-Fi 开关仍开着，已连接的网络却会断开，手动再点一次该网络可以连回。掉线后的自动恢复仍待修复。冷启动能自动重连，日常持续连接的稳定性仍需验证。[现象和恢复方法](docs/USB.zh-CN.md#常见情况)。
+> **S2 会反复断联，测试机上曾约两分钟一次。** Wi-Fi 开关仍然开启，关闭系统设置后也会断开，手动重新选择网络可以恢复。冷启动能自动重连，使用中掉线后自动恢复不可靠。[实测数据](docs/S2.md#disconnects) · [恢复方法](docs/USB.zh-CN.md#常见情况)。
 
 ## 这台机器的实测结果
 
