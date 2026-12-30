@@ -21,7 +21,7 @@ On one Surface Pro 6 running **macOS Tahoe 26.7.5 (25G450)**, the built-in Marve
 | Bluetooth · USB `1286:204c` | AirPods paired and played audio. Case reconnect worked during Bluetooth testing. Streaming video with AirPods worked on S2. |
 | Other devices | The existing Type Cover, touchpad, touchscreen and battery readout kept working on the test setup. Those drivers are outside this package. |
 
-**Known audio issue** — Leaving System Settings → Bluetooth open can interrupt or silence AirPods even while playback advances and the device stays connected. Switching to Wi-Fi settings restored sound on this unit. Close the Bluetooth pane after pairing. The cause is under investigation.
+**Known audio issue** — Leaving System Settings → Bluetooth open can interrupt or silence AirPods even while playback advances and the device stays connected. The same interruption occurred with a downloaded track. Moving back to General or Wi-Fi restored sound on this unit. Online buffering alone cannot explain this. Close the Bluetooth pane after pairing. The cause is under investigation.
 
 **Limits** — AirDrop and Handoff are unsupported. No `awdl0` interface appeared in the S2 check. This project does not enable iPhone Mirroring. Sleep/wake, sustained throughput, roaming, WPA3, enterprise networks and other OS builds remain unverified here. Kernel extensions can prevent startup. Keep a separate, tested way back into your system.
 

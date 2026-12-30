@@ -65,6 +65,6 @@ bash tools/check
 | S2 drops the selected network but Wi-Fi stays on | Run `bash tools/check` while disconnected if convenient. Select the network again. This restored service on the test device. Check the link counter again and note whether this followed sleep, a scan or active use. Keep a fallback for critical work. |
 | IPv4 without a working page | Check the route, VPN and DNS independently. A driver counter cannot prove Internet access. |
 | Bluetooth switch works but no devices appear | Check the actual USB ID, port map, USB transport, Lilu order, BlueToolFixup and active boot arguments. |
-| Headphones show connected but sound stops on the Bluetooth page | Leave that page. Test a downloaded track and note whether playback time advances. Compare with a non-radio settings page. The cause is still open. |
+| Headphones show connected but sound stops on the Bluetooth page | On S2 a downloaded track also went silent on entering Bluetooth from General. Returning to General restored it. Leave the Bluetooth pane after pairing. The comparison does not separate discovery activity, interference and audio routing. |
 
 If you report a fault, include the hardware model, OS build, the redacted status output and the last working step. Avoid sharing original plists or raw diagnostic logs.
