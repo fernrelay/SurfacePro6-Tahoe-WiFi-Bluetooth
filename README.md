@@ -6,6 +6,8 @@
 
 **[S4 field test](docs/S4.md) · Wi-Fi was stable during this run.** One Surface Pro 6 running macOS Tahoe 26.7.5 (25G450) booted S4 from USB. Over about 20 minutes, the driver handled one group key update, first observed at +327 s. We saw **zero disconnects, zero reconnects** and no interruption in use. Longer sessions and other access points still need testing.
 
+**Internal boot confirmed.** After removing the USB drive and starting from the internal disk, the tester confirmed the S4 marker, an automatic Wi-Fi connection and a new web page loading.
+
 **Known limits** · AirPods playback can cut out while Bluetooth settings are open. Leaving that pane restored sound on this machine. S4 changes Wi-Fi only and keeps the same Bluetooth setup. AirDrop, Handoff and iPhone Mirroring remain unsupported.
 
 The macOS interface uses community drivers. The Marvell 88W8897 runs [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) with Tahoe interfaces from [laobamac/itlwm](https://github.com/laobamac/itlwm). Bluetooth uses [Acidanthera BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2). This repository provides patches, build tools and setup guides. Start with your own working OpenCore configuration and USB map on a separate bootable USB copy.

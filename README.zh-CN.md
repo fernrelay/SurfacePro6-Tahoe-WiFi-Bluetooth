@@ -6,6 +6,8 @@
 
 **[S4 实测](docs/S4.md) · 本轮 Wi-Fi 基本稳定。** 在一台运行 macOS Tahoe 26.7.5（25G450）的 Surface Pro 6 上，用 U 盘启动 S4，连续使用约 20 分钟。第 327 秒观察到一次组密钥更新。期间断开 **0 次**，重连 **0 次**，实际使用没有中断。长期表现和其他路由器仍需验证。
 
+**拔盘直启也已验证。** 移除 U 盘，从内置盘开机，进入桌面后确认正在运行 S4。Wi-Fi 自动重连，能打开新网页。
+
 **已知限制**　平时配对、播放和重连可用。停留在蓝牙设置页时，AirPods 可能断音，离开该页可恢复。S4 只改 Wi-Fi，蓝牙配置沿用原方案。暂不支持隔空投送、接力和 iPhone 镜像。
 
 系统菜单由 macOS 提供，硬件通过社区驱动接入。内置 Marvell 88W8897 使用 [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) 和 [laobamac/itlwm](https://github.com/laobamac/itlwm) 的 Tahoe 接口，蓝牙使用 [Acidanthera 的 BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2)。仓库提供源码补丁、构建工具和配置教程。请用自己的可启动 OpenCore 和 USB 映射，先在独立 U 盘上验证。
