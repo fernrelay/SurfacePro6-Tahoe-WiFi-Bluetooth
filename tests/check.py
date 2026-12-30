@@ -88,6 +88,9 @@ def test(shell, awk):
         REGISTRY.replace('"S2"', '"S3"')
         + """
     "SP6.S3.same" = 2
+    "SP6.S3.fwLoss" = 1
+    "SP6.S3.eid" = 8
+    "SP6.S3.reason" = 16
     "SP6.S3.rx" = 10737418240
     "SP6.S3.tx" = "REDACT_ME"
     "SP6.S3.unknown" = "REDACT_ME"
@@ -97,12 +100,17 @@ def test(shell, awk):
     candidate = run({"ioreg": s3})
     assert "Driver  S3" in candidate and "same AP 2" in candidate
     assert "retired 3" in candidate and "TX -  RX 10737418240" in candidate
+    assert "losses 1" in candidate and "Last firmware loss event 8  reason 16" in candidate
+    duplicate = s3 + '    "SP6.S3.reason" = 7\n'
+    assert "Last firmware loss event 8  reason -" in run({"ioreg": duplicate})
+    hidden = s3.replace('eid" = 8', 'eid" = "REDACT_ME"')
+    assert "Last firmware loss event -  reason 16" in run({"ioreg": hidden})
     assert "Driver  -" in run({"ioreg": s3 + REGISTRY})
     assert "links  -" in run({"ioreg": REGISTRY.replace('links" = 1', 'links" = REDACT_ME')})
     run(args=("extra",), code=2)
     run(uid=0, code=2)
     run({"uname": "Linux"}, code=2)
-    print(f"{Path(shell).name} / {Path(awk).name}: 14 synthetic reporter cases passed.")
+    print(f"{Path(shell).name} / {Path(awk).name}: 16 synthetic reporter cases passed.")
 
 
 if __name__ == "__main__":

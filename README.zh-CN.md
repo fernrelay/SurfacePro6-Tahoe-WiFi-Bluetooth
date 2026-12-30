@@ -6,7 +6,7 @@
 
 **S2 和 S3 是基于 [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) 的实验性补丁**，使用 [laobamac/itlwm](https://github.com/laobamac/itlwm) 提供的 Tahoe 无线接口。蓝牙沿用 [Acidanthera 的 BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2)。这里公开 Wi-Fi 补丁、可复现构建工具和蓝牙配置方法。请自行准备可启动的 OpenCore 和适合本机的 USB 映射。
 
-**首次试用请选 [S3](docs/S3.md)**。这版调整了连接请求、流量统计和后台扫描。十分钟内记录到一次掉线，随后自动恢复。之后一次复查未见新增断开。长期稳定性仍待验证，请保留原引导。
+**首次试用请选 [S3](docs/S3.md)**。这版调整了连接请求、流量统计和后台扫描。十分钟内记录到一次掉线，随后自动恢复。稍后复查未见新增断开。随后这台 Surface 拔掉 U 盘，从内置盘启动 S3，Wi-Fi 自动重连并能打开新网页。长期稳定性仍待验证，请保留原引导。
 
 > [!WARNING]
 > **S2 会反复断联，测试机上曾约两分钟一次。** Wi-Fi 开关仍然开启，关闭系统设置后也会断开，手动重新选择网络可以恢复。冷启动能自动重连，使用中掉线后自动恢复不可靠。[实测数据](docs/S2.md#disconnects) · [恢复方法](docs/USB.zh-CN.md#常见情况)。

@@ -30,7 +30,7 @@ printf 'Scan requests  %s   submitted records  %s   completed  %s   dropped  %s\
 printf 'Completed links  %s   address sync  %s\n' "$links" "$address"
 if [ "$tag" = S3 ]; then
     ioreg -l -w0 2>/dev/null | awk -F '"' '
-        $2 ~ /^(SP6[.]S3[.](leave|same|change|timeout|failed|abort|late|down|samples|lqm|pre|fwLoss|bgDone|bgFail|tx|rx)|mw8897[.]wpa[.]retireCount)$/ {
+        $2 ~ /^(SP6[.]S3[.](leave|same|change|timeout|failed|abort|late|down|samples|lqm|pre|fwLoss|eid|reason|bgDone|bgFail|tx|rx)|mw8897[.]wpa[.]retireCount)$/ {
             k=$2; sub(/^.*[.]/,"",k)
             v=$3; sub(/^[[:space:]]*=[[:space:]]*/,"",v); sub(/[[:space:]]*$/,"",v)
             if (v~/^[0-9]+$/ && length(v)<=18) {a[k]=v; n[k]++}
@@ -40,6 +40,7 @@ if [ "$tag" = S3 ]; then
             print "Leave",f("leave")," same AP",f("same")," change",f("change")," cancelled",f("abort")," late abort",f("late")
             print "Join timeout",f("timeout")," failure",f("failed")," link down",f("down")," retired",f("retireCount")
             print "Firmware warnings",f("pre")," losses",f("fwLoss")," connected scans",f("bgDone")," unsuccessful",f("bgFail")
+            print "Last firmware loss event",f("eid")," reason",f("reason")
             print "Samples",f("samples")," quality reports",f("lqm")," TX",f("tx")," RX",f("rx")
         }
     ' || echo 'S3 readings unavailable.'

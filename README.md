@@ -6,7 +6,7 @@ On one Surface Pro 6 running **macOS Tahoe 26.7.5 (25G450)**, the built-in Marve
 
 **S2 and S3 are experimental patches to [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell)** using [laobamac/itlwm](https://github.com/laobamac/itlwm) for Tahoe’s Wi-Fi interface. Bluetooth uses upstream [Acidanthera BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2). This repository contains the Wi-Fi changes, reproducible build tools and the Bluetooth configuration tested on this machine. Bring your own working OpenCore setup and USB map.
 
-**Start with [S3 on USB](docs/S3.md).** It updates connection handling, traffic reports and background scans. One ten-minute run recorded a single drop and automatic recovery. A later check found no further drop. Keep a working fallback while long-term stability is under test.
+**Start with [S3 on USB](docs/S3.md).** It updates connection handling, traffic reports and background scans. One ten-minute run recorded a single drop and automatic recovery. A later check found no additional disconnects. On the same Surface, a subsequent boot from the internal disk with the USB removed automatically rejoined Wi-Fi and loaded a new web page. Keep a working fallback while long-term stability is under test.
 
 > [!WARNING]
 > **S2 can disconnect repeatedly, roughly every two minutes on one Surface.** Wi-Fi stayed on and the problem continued with System Settings closed. Selecting the network again restored connectivity. Automatic reconnect at boot worked, but recovery after a drop was unreliable. [Measurements](docs/S2.md#disconnects) · [Recovery](docs/USB.md#if-something-goes-wrong).
