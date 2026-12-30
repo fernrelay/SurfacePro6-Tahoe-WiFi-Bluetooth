@@ -1,0 +1,72 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only radio checks for macOS. No SSID, IP, MAC, Bluetooth names or raw logs.
+set -u
+set -o pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
+if [ "$#" -ne 0 ] || [ "$(uname -s)" != Darwin ] || [ "$EUID" -eq 0 ]; then
+    echo "Run bash tools/check in macOS as your normal user, with no arguments."
+    exit 2
+fi
+
+echo 'Surface Pro 6  |  S2  |  read-only checks  (- = unavailable)'
+build=$(sw_vers -buildVersion 2>/dev/null || true)
+case "$build" in ''|*[!A-Za-z0-9]*) build='-';; esac
+printf 'macOS build  %.12s\n' "$build"
+values=$(ioreg -l -w0 2>/dev/null | awk -F '"' '
+    $2=="SP6.WCL.build" && $4=="S2" {s=1}
+    $2 ~ /^SP6[.]WCL[.](service|ready|requests|results|done|dropped|links|addressOK)$/ {
+        x=$3; sub(/^ *= */,"",x); sub(/ *$/,"",x)
+        if (x~/^[0-9]+$/ && length(x)<=10) a[$2]=x
+    }
+    function field(k) {k="SP6.WCL." k; if(k in a) return a[k]; return "-"}
+    END {print s+0,field("service"),field("ready"),field("requests"),field("results"),
+               field("done"),field("dropped"),field("links"),field("addressOK")}
+') || values='- - - - - - - - -'
+read -r tag service ready requests results donecount dropped links address <<< "$values"
+printf 'S2 marker  %s   service  %s   ready  %s\n' "$tag" "$service" "$ready"
+printf 'Scan requests  %s   submitted records  %s   completed  %s   dropped  %s\n' \
+    "$requests" "$results" "$donecount" "$dropped"
+printf 'Completed links  %s   address sync  %s\n' "$links" "$address"
+
+port=$(networksetup -listallhardwareports 2>/dev/null | awk '
+    /^Hardware Port:/ {wifi=($0 ~ /: (Wi-Fi|AirPort)$/)}
+    wifi && /^Device: en[0-9]+$/ {if (!found) print $2; found=1; wifi=0}
+') || port=''
+ipv4='-'
+default='-'
+case "$port" in
+    en[0-9]*)
+        ipv4=0
+        if ipconfig getifaddr "$port" 2>/dev/null | awk -F. '
+            NF==4 && $1>0 && !($1==169 && $2==254) {ok=1}
+            END {exit !ok}'; then ipv4=1; fi
+        if gateway=$(route -n get default 2>/dev/null | awk '/interface: / {print $2}'); then
+            default=0
+            if [ "$port" = "$gateway" ]; then default=1; fi
+        fi ;;
+    *) port='-';;
+esac
+printf 'First Wi-Fi port  %s   IPv4  %s   default IPv4 route via this port  %s\n' \
+    "$port" "$ipv4" "$default"
+
+marvell=$(ioreg -p IOUSB -l -w0 2>/dev/null | awk -F '"' '
+    /<class / {vendor=0; product=0}
+    $2=="idVendor" && $3~/^ *= *4742 *$/ {vendor=1}
+    $2=="idProduct" && $3~/^ *= *8268 *$/ {product=1}
+    vendor && product {seen=1}
+    END {print seen+0}
+') || marvell='-'
+loaded=$(kmutil showloaded 2>/dev/null || kextstat 2>/dev/null || true)
+case "$loaded" in *as.acidanthera.BlueToolFixup*) fix=1;; *) fix='-';; esac
+unset loaded
+bt=$(system_profiler SPBluetoothDataType -json 2>/dev/null | awk -F '"' '
+    $2=="controller_state" && $4=="attrib_on" {on=1}
+    $2=="controller_state" && $4=="attrib_off" {off=1}
+    $2=="controller_transport" && $4=="USB" {usb=1}
+    END {p="-"; if(on) p="on"; else if(off) p="off"; print p,usb+0}
+') || bt='- -'
+read -r state usb <<< "$bt"
+printf 'Marvell USB 1286:204c  %s   BlueToolFixup  %s   Bluetooth  %s   USB transport  %s\n' \
+    "$marvell" "$fix" "$state" "$usb"
+echo 'Test a new web page and real audio separately. No network requests were made.'

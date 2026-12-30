@@ -1,0 +1,42 @@
+{
+  "cctools.zip": {
+    "sha256": "244da51b3ac06b317b8bddfda2579864a534bc4f6155253cbe5c1cf59f1df716",
+    "url": "https://codeload.github.com/tpoechtrager/cctools-port/zip/e79d784d667816e4b15a0abd78828f9abb0a0b99"
+  },
+  "clang-20.deb": {
+    "sha256": "d3fec854d8b998510a6f525ba397123563be091939d11131ce2dff02ed9368bc",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/l/llvm-toolchain-20/clang-20_20.1.2-0ubuntu1~24.04.3_amd64.deb"
+  },
+  "itl.zip": {
+    "sha256": "9f2e2dffdf52b6d151aab33fb3a543dcbef181c600e05e7c2961e8f6d50e2155",
+    "url": "https://codeload.github.com/laobamac/itlwm/zip/83c423ec5e9791d4f0a5a42cc97e98133642230a"
+  },
+  "libblocksruntime-dev.deb": {
+    "sha256": "487088c7e001777d4eb35b8c900836fcc2f5fe00cb68f33b3fc46626b4bc5e31",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/libb/libblocksruntime/libblocksruntime-dev_0.4.1-1.1build1_amd64.deb"
+  },
+  "libblocksruntime0.deb": {
+    "sha256": "099d4793be77a8e23dd9947d3e85b0ece2bf275546d690129b7f8427d8361791",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/libb/libblocksruntime/libblocksruntime0_0.4.1-1.1build1_amd64.deb"
+  },
+  "libclang-common-20-dev.deb": {
+    "sha256": "1f50ed5cb36909b83e885e5e507ccb8a54c70816f4f6574d6190cfa5cf95a891",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/l/llvm-toolchain-20/libclang-common-20-dev_20.1.2-0ubuntu1~24.04.3_amd64.deb"
+  },
+  "libclang-cpp20.deb": {
+    "sha256": "0dc8f6d4cc8588e963fa86414c93f6065766211064cdc766e588c9b882b0714b",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/l/llvm-toolchain-20/libclang-cpp20_20.1.2-0ubuntu1~24.04.3_amd64.deb"
+  },
+  "sdk.zip": {
+    "sha256": "f028466e8a18cae2e95724152f915a44afc6352a8a80ae3d85567c55b6c1d60d",
+    "url": "https://codeload.github.com/acidanthera/MacKernelSDK/zip/3f750085caa17ec3a7880f11c11bf4f48cd6a164"
+  },
+  "tahoe.zip": {
+    "sha256": "d691fa0a30f67a98f79e4a9cb66b506c23a9c44d4294b7615b96a273c0dce2f6",
+    "url": "https://codeload.github.com/Xiufeng-dev/AirportMarvell/zip/70fba6352453e62bf5bef9fa62e5a04efad34bcd"
+  },
+  "uuid-dev.deb": {
+    "sha256": "38ff39f3068ff67149cc6e1a8dd2361a65cb930b46d38adfaa0928d5d1c1b7d7",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/main/u/util-linux/uuid-dev_2.39.3-9ubuntu6.7_amd64.deb"
+  }
+}
