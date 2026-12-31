@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="surface" x1=".15" y1="0" x2=".84" y2=".94">
+    <stop stop-color="#209782"/><stop offset=".5" stop-color="#02615a"/><stop offset="1" stop-color="#083634"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".68" y2="1">
+    <stop stop-color="#fff" stop-opacity=".98"/><stop offset="1" stop-color="#acf2d7" stop-opacity=".88"/>
+  </linearGradient>
+  <linearGradient id="button" x1=".3" y1="0" x2=".8" y2="1">
+    <stop stop-color="#f0ffcf"/><stop offset="1" stop-color="#a3ec75"/>
+  </linearGradient>
+  <filter id="shade" x="-40%" y="-40%" width="180%" height="195%"><feDropShadow dx="0" dy="18" stdDeviation="15" flood-color="#0a3334" flood-opacity=".32"/></filter>
+</defs>
+<rect x="70" y="67" width="884" height="884" rx="212" fill="url(#surface)" stroke="#0f574d" stroke-width="6" filter="url(#shade)"/>
+<rect x="79" y="76" width="866" height="866" rx="204" fill="none" stroke="#a5ffe8" stroke-opacity=".33" stroke-width="9"/>
+<g filter="url(#shade)">
+<rect x="178" y="236" width="668" height="486" rx="63" stroke="url(#glass)" stroke-width="41" fill="#032d2d" fill-opacity=".35"/>
+<path d="M382 808H642" stroke="#9ce4d2" stroke-width="35" stroke-linecap="round"/>
+</g>
+<path d="M316 404H708 M316 554H708" stroke="#90d7c9" stroke-width="30" stroke-linecap="round"/>
+<g fill="url(#button)" stroke="#e4ffaf" stroke-width="6" filter="url(#shade)">
+<circle cx="568" cy="404" r="59"/><circle cx="419" cy="554" r="59"/>
+</g>
+</svg>

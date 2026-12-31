@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="402" viewBox="0 0 680 402">
+<defs>
+  <linearGradient id="paper" x1="0" x2="1" y1=".32" y2=".7"><stop stop-color="#f8fbf9"/><stop offset="1" stop-color="#ebf5ef"/></linearGradient>
+  <linearGradient id="bar"><stop stop-color="#143b39"/><stop offset="1" stop-color="#075851"/></linearGradient>
+  <linearGradient id="leaf" x1="0" x2="1" y1="1" y2=".15"><stop stop-color="#5bcdc0" stop-opacity=".12"/><stop offset="1" stop-color="#a9ee85" stop-opacity=".85"/></linearGradient>
+</defs>
+<rect width="680" height="402" fill="url(#paper)"/>
+<rect width="680" height="118" fill="url(#bar)"/>
+<g fill="none" stroke="url(#leaf)" stroke-width="1.55" stroke-linecap="round">
+ <path d="M370 133 C500 85 508 -28 700 27"/>
+ <path d="M375 139 C503 96 534 -30 706 43"/>
+ <path d="M380 145 C518 104 554 -27 712 59"/>
+ <path d="M385 151 C534 112 571 -21 718 75"/>
+ <path d="M390 157 C547 120 589 -13 724 91"/>
+ <path d="M395 163 C560 128 606 -4 730 107"/>
+ <path d="M400 169 C570 136 624 8 736 123"/>
+ <path d="M405 175 C580 144 641 20 742 139"/>
+</g>
+<rect width="680" height="284" y="118" fill="url(#paper)"/>
+<g font-family="Noto Sans SC, Microsoft YaHei, sans-serif">
+ <text x="35" y="39" font-weight="630" font-size="12" letter-spacing="2.6" fill="#b3f8ba">SURFACE PRO 6</text>
+ <rect x="181" y="22" height="23" width="52" rx="8" stroke="#82bdac" fill="none" stroke-width="1"/>
+ <text x="207" y="38" font-weight="660" font-size="12" text-anchor="middle" fill="#d6ffe6">P1.1.1</text>
+ <text x="33" y="86" fill="#fbfffc" font-size="31" font-weight="620" letter-spacing=".2">更新 Surface 控制台</text>
+ <rect x="322" y="220" width="36" height="32" fill="none"/>
+ <path d="M291 223 H387 M368 205 L387 223 368 241" fill="none" stroke="#097269" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M270 223 H276" fill="none" stroke="#4c9f8e" stroke-width="4.8" stroke-linecap="round"/>
+ <path d="M35 333 H645" stroke="#d0e3db"/>
+ <text x="340" y="371" font-size="17" font-weight="530" text-anchor="middle" fill="#154d48">先退出旧版，再拖到「应用程序」并选择「替换」。</text>
+</g></svg>

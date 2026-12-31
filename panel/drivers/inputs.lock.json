@@ -1,0 +1,50 @@
+{
+  "p1-bs.zip": {
+    "url": "https://codeload.github.com/Xiashangning/BigSurface/zip/3e55c388ff91b007f51d4d6085a1b3acbd447e28",
+    "revision": "3e55c388ff91b007f51d4d6085a1b3acbd447e28",
+    "sha256": "84a2ad58e11493af02d64743c9039088630b6c451c87eba48dbf733f8d41a173",
+    "target": "."
+  },
+  "p1-hid.zip": {
+    "url": "https://codeload.github.com/Xiashangning/BigSurfaceHIDDriver/zip/429a41378b7e1c86a59c715d0a10c9f33675d927",
+    "revision": "429a41378b7e1c86a59c715d0a10c9f33675d927",
+    "sha256": "662590db8e1b0b05374b59b28c9bba7f9fb530c35aa6a064962608bd3ef1063a",
+    "target": "Dependencies/BigSurfaceHIDDriver"
+  },
+  "p1-serial.zip": {
+    "url": "https://codeload.github.com/Xiashangning/VoodooSerial/zip/71e459e2dae79593808dc968f7e4c8e5bbb56163",
+    "revision": "71e459e2dae79593808dc968f7e4c8e5bbb56163",
+    "sha256": "93c9805a1119f0ccb94f498903f83f11619d2263ba9951ac6cc363d931b9037f",
+    "target": "Dependencies/VoodooSerial"
+  },
+  "p1-input.zip": {
+    "url": "https://codeload.github.com/Xiashangning/VoodooInput/zip/6ce7ef35b3d2161733552377abcdbe7d84834c27",
+    "revision": "6ce7ef35b3d2161733552377abcdbe7d84834c27",
+    "sha256": "69b4ee2a2dd10161fba5e66fc4c1ec82607db1f09ff54fc3a07a1a16eedbf936",
+    "target": "Dependencies/VoodooInput"
+  },
+  "p1-gpio.zip": {
+    "url": "https://codeload.github.com/Xiashangning/VoodooGPIO/zip/d9bf9fdd15c32004c21df6090cc58e868b279dab",
+    "revision": "d9bf9fdd15c32004c21df6090cc58e868b279dab",
+    "sha256": "d07c967e67877e3f9a66a268d767b78b30c989d18a7dcc606eefd935b6bd3ac5",
+    "target": "Dependencies/VoodooGPIO"
+  },
+  "p1-lilu.zip": {
+    "url": "https://codeload.github.com/acidanthera/Lilu/zip/refs/tags/1.6.3",
+    "revision": "7717a09d1ee50f94b83b05732fd393463919be34",
+    "sha256": "81a937005d5eb12bd86e8171fb81687cd2185bac083c60915f96021a55f38300",
+    "target": "Dependencies/LiluSDK"
+  },
+  "p1-vsmc.zip": {
+    "url": "https://codeload.github.com/acidanthera/VirtualSMC/zip/refs/tags/1.3.0",
+    "revision": "a45e73baa35b5a97a69bc95acb90561b51d2aa56",
+    "sha256": "4e8460acf810f3df1ab79da9c7b6d53c1cfeaa6128e172902ee6bea312cf8a27",
+    "target": "Dependencies/VirtualSMC"
+  },
+  "p1-sdk.zip": {
+    "url": "https://codeload.github.com/acidanthera/MacKernelSDK/zip/c41d877b64e7fd916bd271390bcdf30f7deb7b7a",
+    "revision": "c41d877b64e7fd916bd271390bcdf30f7deb7b7a",
+    "sha256": "4fc58fe0cbc2611e5a32365308ca273bf03cb1dd7e564a5f2c9d128352512a8b",
+    "target": "MacKernelSDK"
+  }
+}

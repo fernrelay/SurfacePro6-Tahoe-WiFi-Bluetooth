@@ -2,3 +2,11 @@
 *.patch -text -whitespace
 LICENSE -text
 /notices/** -text
+/panel/licenses/** -text -whitespace
+/panel/control/app/Panel.icns binary
+/panel/drivers/descriptors/** -text -whitespace
+/panel/control/** -text -whitespace
+/panel/template/config.plist text eol=lf
+/panel/setup/Prepare-Windows.cmd text eol=crlf
+/panel/setup/Prepare.command text eol=lf
+/panel/setup/Prepare.ps1 text eol=crlf

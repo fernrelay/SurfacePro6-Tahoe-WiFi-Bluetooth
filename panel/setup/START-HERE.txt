@@ -1,0 +1,64 @@
+Surface Pro 6   |   Tahoe 26.7.5 (25G450)   |   OpenCore 1.0.8 x64
+P1 设备驱动 + S4 内置 Wi-Fi + 内置蓝牙        USB 试用包 / USB test kit
+
+先读这里
+本包用于引导已安装的系统，里面没有 macOS 安装器。仅面向 Surface Pro 6。
+公开组合有改动，尚未在实机整包启动。用备用 FAT32 U 盘测试，保留原引导、
+文件保险箱恢复密钥和数据备份。手边准备键盘盖或有线键盘。无需修改内置盘。
+不含内置扬声器、耳机孔和麦克风的专用驱动。蓝牙音频可另测。
+
+01   整包解压到桌面的新文件夹。不要在压缩包、磁盘根目录或 EFI 分区里运行。
+     config.plist 目前使用公共占位值，先完成下一步，不要用模板登录 Apple 账户。
+     已有同一台机器的 MacBookPro16,2 配置？复制原来的 XML config.plist，
+     改名 MyConfig.plist，放在本说明旁边。不要动原件。工具只读取原机型并
+     迁移序列号、MLB、SystemUUID 和 ROM。机型不同请保留原配置并参考教程手动合并。
+     全新测试环境可跳过复制，工具会离线生成一组测试值，不保证 Apple 服务可用。
+
+02   Windows 双击 Prepare-Windows.cmd。macOS 在终端输入 bash 和一个空格，
+     把 Prepare.command 拖进终端，回车。无需管理员权限，看到 READY 才继续。
+     如果系统限制脚本运行，先核验来源，也可参考教程用可信 plist 编辑器手动填四项。
+     工具只写解压副本，不联网、不挂载分区、不自动安装。改过的配置会被拒绝。
+     解压文件夹现在含本机信息，请勿分享、上传或截图。
+
+03   只把准备好的 EFI 文件夹复制到空白备用 FAT32 U 盘根目录。不要合并旧 EFI。
+     看到 U盘/EFI/BOOT/BOOTx64.efi 和 U盘/EFI/OC/config.plist 才是正确层级。
+     安全推出 U 盘。Surface 正常关机，插入 U 盘，按住音量减，点按电源键，
+     出现 Surface 标志后松开音量减。在 OpenCore 菜单中选已安装的 macOS。
+     这份公开包采用文字菜单。不要选抹盘、安装或重置 NVRAM。
+
+04   进桌面先从系统 Wi-Fi 菜单选网、开新网页，再配对蓝牙耳机。
+     首次使用触屏需要另外安装 IPTSDaemon。控制台是单独的 DMG，
+     请拖到“应用程序”，推出映像再打开。已有正常运行的守护进程可保留。
+     在本地打开 TouchCheck.html，先测小按钮，再做 9 点校准、4 点验证并复测。
+     开机或设备异常时，正常关机并拔掉 U 盘，下次使用原引导。不要覆盖原 EFI。
+
+中文教程 / Full guide
+https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/blob/p1/docs/P1.zh-CN.md
+
+Quick start   /   English
+This is a test boot folder for an existing system on Surface Pro 6 only. Keep the
+original boot disk, a data backup, a wired keyboard and your FileVault recovery key.
+The full public combination has not been tested on hardware. Onboard analog audio
+support and the separate touch daemon are not included.
+
+1  Extract the entire ZIP to a new local folder. The profile contains placeholders.
+   To keep this device's MacBookPro16,2 identity, copy its existing XML plist beside
+   this file as MyConfig.plist. Only the serial, MLB, UUID and ROM will be imported.
+   For a clean offline trial, omit that file to generate local test values.
+2  Run Prepare-Windows.cmd or, on macOS, type bash followed by a space and drag
+   Prepare.command into Terminal. On Linux x86-64 use bash Prepare.command.
+   Wait for READY. If scripts are restricted, see the manual steps in the guide.
+   No administrator rights, downloads or mounted ESP are required. Keep the result private.
+3  Copy ONLY the prepared EFI folder to the root of an empty spare FAT32 USB.
+   Check EFI/BOOT/BOOTx64.efi and EFI/OC/config.plist. Shut down, insert the USB,
+   hold Volume Down, tap Power and release Volume Down at the Surface logo.
+   Select your existing macOS volume in the text picker.
+4  Check Wi-Fi and Bluetooth in System Settings. Install IPTSDaemon separately if
+   needed. Drag Surface Control from its separate DMG into Applications, eject the
+   image and open the installed app. Open TouchCheck.html locally for tap and
+   scroll checks before and after calibration. To roll back, shut down, remove
+   the USB and boot your original configuration. Never post a personalized EFI.
+
+https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/blob/p1/docs/P1.md
+Sources, notices and checksums / 源码、致谢与校验值
+https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/tag/p1

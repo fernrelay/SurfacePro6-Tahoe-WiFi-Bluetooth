@@ -1,0 +1,17 @@
+{
+  "SP6P1": {
+    "executable": "BigSurface",
+    "binary": "591d9eeda9394d635ff422cc643eedf401f72e3875ed04730873157f8395efde",
+    "plist": "0e5597289d14e12be341bddb18bcf31c375b8b03fdfd3146b9c3157b56f52e96"
+  },
+  "SP6T1": {
+    "executable": "BigSurfaceHIDDriver",
+    "binary": "4b09c4110c22ae785a2fde50c8c648103e23586fadf64de4ca3bd60659b84fa7",
+    "plist": "f2d2474cd02feb7ea8da6cb3caae7e6db723ac3ebb7c88e34e7d9dadb91f2431"
+  },
+  "VoodooInput": {
+    "executable": "VoodooInput",
+    "binary": "cafad6fd3ba1c6ada980e119992c911bb7c8d9906ce1d0c0e45593e660b7b8ed",
+    "plist": "3d77376ca7835f04cba983a44bbb664b2c5280bcc5661d1931647faef0602274"
+  }
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'; img-src data:;">
+<title>Surface 触屏自测 · P1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173436;background:#edf3f0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1390px;padding:clamp(15px,2.4vw,36px);margin:auto}
+header,.flex,nav,.title,.actions,.tabs,.head,.stats,.pills,.opt{display:flex;align-items:center;gap:10px}
+header,.title,.head{justify-content:space-between}header{padding:0 0 18px;gap:18px}
+.logo{width:46px;height:46px;display:grid;place-items:center;background:#123e3c;border-radius:14px;color:#cafba1;flex-shrink:0}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(21px,2.2vw,28px);letter-spacing:-.7px;line-height:1.3;font-weight:650}h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}
+.sub,.overline{color:#44635f;font-size:13px} .overline{font-weight:650;letter-spacing:1.2px}
+nav,.pills{background:#dfeae5;border:1px solid #dce6e3;border-radius:14px;padding:4px;gap:4px}
+button{border:0;border-radius:10px;color:#274b49;padding:10px 16px;min-height:43px;font:inherit;font-weight:550;line-height:1.25;cursor:pointer;background:#eaf2ef;touch-action:manipulation;transition:background .15s ease;white-space:nowrap}
+button:hover{background:#d6e7df}button:disabled{opacity:.48;cursor:default}button:focus-visible,[tabindex]:focus-visible{outline:3px solid #bc7c16;outline-offset:3px}
+nav button,.pills button{background:transparent}
+nav button[aria-pressed="true"],.pills button[aria-pressed="true"]{background:#fff;box-shadow:0 1px 5px #18373616;color:#005c50}
+button.main{background:#006e60;color:white}button.main:hover{background:#005849}button.dark{background:#c9f89c;color:#133b33}button.dark:hover{background:#b1e687}
+button.quiet{font-weight:500;background:transparent;color:#38615c;padding:10px 7px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 317px;gap:15px}
+.stage[hidden],.screen[hidden],[hidden]{display:none!important}
+.box{background:white;border:1px solid #d7e4df;border-radius:20px;min-width:0}
+.left{padding:18px;display:flex;flex-direction:column;gap:14px}.head{padding:0 3px}.head .num{color:#087162;font-weight:650;font-variant-numeric:tabular-nums;font-size:16px}
+#field{position:relative;isolation:isolate;border:1px solid #c4d8cf;border-radius:15px;aspect-ratio:1.57;min-height:322px;max-height:calc(100vh - 243px);background:radial-gradient(#cbded8 1px,transparent 1px) center / 18px 18px,#f5faf7;flex:auto;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none;cursor:default}
+#field.live{cursor:crosshair}
+.aim,.mark{position:absolute;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
+.aim{background:#007260;box-shadow:0 0 0 5px #f4f9f6,0 0 0 7px #72b4a7,0 0 0 15px #91c4b13b;display:grid;place-items:center}
+.aim:after{content:'';width:5px;height:5px;background:white;border-radius:50%}
+.aim:before{content:'';width:76px;height:76px;position:absolute;background:linear-gradient(#79a99d,#79a99d)center/1px 100% no-repeat,linear-gradient(#79a99d,#79a99d)center/100% 1px no-repeat;z-index:-1;opacity:.7}
+.mark{width:11px;height:11px;background:#be5c28;border:2px solid white;box-shadow:0 0 0 1px #be5c28}
+.mark.good{background:#006b5b;box-shadow:0 0 0 1px #006b5b}
+#welcome{position:absolute;inset:0;display:grid;place-content:center;text-align:center;justify-items:center;gap:15px;background:#f2f9f39c;padding:20px}
+#welcome h2{font-size:clamp(20px,2.35vw,28px)}#welcome p{max-width:380px;color:#486663;line-height:1.8}
+#start{padding:13px 30px;min-height:50px;border-radius:13px}
+.targetArt{width:74px;height:74px;margin-bottom:4px}
+#dots{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;flex:1;min-width:95px}
+#dots i{background:#e0eae6;height:7px;border-radius:5px}#dots .hit{background:#087465}#dots .miss{background:#c3683d}
+#dots .now{background:#97c5ac}
+.actions{min-height:42px;flex-wrap:wrap}.actions .sub{flex:1}#tapmsg{min-height:24px;color:#465f5c;font-size:14px}
+aside{display:flex;flex-direction:column;gap:14px;min-width:0}
+aside .box{padding:18px 19px}.hero{border-radius:20px;padding:20px;color:#fff;background:#133e3c}
+.hero .sub{color:#ccdfd9}.hero h3{color:#c5f6a0;font-size:14px;font-weight:560}
+.hero strong{font-size:36px;line-height:1.3;display:block;font-weight:600;letter-spacing:-1.1px}
+.stats{gap:4px;justify-content:space-between;padding-top:12px}.stats>div{flex:1}
+.pills{margin-top:12px;display:grid;grid-template-columns:repeat(3,1fr)}.pills button{padding:8px 6px;font-size:14px}
+table{border-collapse:collapse;margin:8px 0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 0;text-align:right;border-bottom:1px solid #e5eee9;white-space:nowrap}
+th{font-size:13px;color:#50726e;font-weight:500}th:first-child,td:first-child{text-align:left}td:first-child{font-weight:600}#result{margin-top:9px;min-height:44px;font-size:14px;color:#006355}
+#erase{padding:9px 0 0;min-height:30px;color:#456562;text-align:left;font-size:14px}
+#sizeNote{margin-top:10px}.foot{padding:15px 3px 0;color:#4d6c68;font-size:13px}
+#swipe .left{gap:16px}
+#list{overflow-y:auto;height:clamp(320px,62vh,640px);overscroll-behavior-y:contain;scrollbar-color:#93b7af #eef4f2;padding-right:8px;outline-offset:-1px}
+.track{height:6px;background:#dfeae5;border-radius:6px;overflow:hidden}.track i{display:block;height:100%;width:0;background:#087562}
+.testrow{display:flex;align-items:center;text-align:left;gap:18px;white-space:normal;width:100%;padding:17px 18px;margin-bottom:9px;border-radius:14px;background:#f2f7f5;line-height:1.5}
+.testrow b{font-weight:600;font-size:16px;color:#193c38}.testrow small{display:block;font-size:14px;color:#54736e;margin-top:3px;font-weight:400}.testrow em{height:48px;width:48px;display:grid;place-items:center;background:#d7e8df;color:#245d51;border-radius:14px;flex-shrink:0;font-style:normal}.testrow:last-child{background:#c8f49b}.testrow:last-child em{background:#113e3c;color:white}
+.explain p,.check p{color:#435f5c;line-height:1.75;margin-top:11px}#type .left{padding:23px;gap:17px}
+textarea{resize:vertical;width:100%;min-height:125px;max-height:235px;border:1px solid #a7c7be;border-radius:16px;background:#f6faf8;color:#153b38;padding:18px;outline-color:#008171;font:21px/1.65 -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif}
+.check{display:grid;gap:12px}.check div{border:1px solid #dce9e4;border-radius:14px;padding:15px;display:flex;align-items:center;gap:12px}.check span{display:grid;place-items:center;border-radius:50%;background:#ddecdf;min-width:30px;height:30px;color:#146054;font-weight:600}
+@media(max-width:875px){.stage{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:1fr 1fr}aside .box:last-child{grid-column:1/-1}header{flex-wrap:wrap}#field{max-height:56vh}.hero strong{font-size:31px}}
+@media(max-width:550px){header{padding-bottom:14px}nav{width:100%}nav button{flex:1;padding:10px 5px}main{padding:13px}.left,#type .left{padding:13px}.stage{gap:12px}aside{grid-template-columns:1fr;gap:12px}.testrow{padding:12px;gap:11px}h2{font-size:18px}.head{gap:5px}#field{min-height:325px}#welcome{gap:9px}.targetArt{width:58px;height:58px}#welcome p{font-size:14px}.flex{gap:8px}#tapmsg{font-size:13px}.actions .sub{flex-basis:100%}.sub{font-size:13px}#dots{gap:3px}.foot{padding:13px 1px}}
+@media(min-width:876px){#field{max-height:calc(100vh - 299px)}}
+@media(min-width:876px) and (max-height:760px){main{padding:15px 22px}header{padding-bottom:12px}.left{gap:10px;padding:14px}aside .box,.hero{padding:14px 18px}#field{max-height:calc(100vh - 245px)}.foot{padding-top:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body><main>
+<header><div class="flex"><div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="26" height="19" rx="4"/><path d="M10 28h12m-6-5v5"/><circle cx="16" cy="13.5" r="4"/></svg></div>
+<div><div class="overline">SURFACE PRO 6　/　P1</div><h1>触屏自测</h1></div></div>
+<nav aria-label="自测项目"><button data-page="tap" aria-pressed="true">小按钮</button><button data-page="swipe" aria-pressed="false">单指滚动</button><button data-page="type" aria-pressed="false">屏幕键盘</button></nav></header>
+<section id="tap" class="stage">
+<div class="box left">
+<div class="head"><h2 id="round">校准前</h2><span class="num" id="count">0 / 12</span></div>
+<div id="field"><div id="target" class="aim" hidden></div><div id="marker" class="mark" hidden></div>
+<div id="welcome">
+<svg class="targetArt" width="72" height="72" viewBox="0 0 80 80" fill="none" aria-hidden="true"><g stroke="#408676" stroke-width="1.6"><circle cx="40" cy="40" r="30"/><circle cx="40" cy="40" r="18"/><path d="M40 0v17M40 63v17M0 40h17M63 40h17"/></g><circle cx="40" cy="40" r="10" fill="#007162"/><circle cx="40" cy="40" r="2.5" fill="#fff"/></svg>
+<h2 id="intro">小按钮能一次点准吗？</h2><p id="help">用同一根手指依次轻点 12 个圆心。去控制台做九点校准后，回到这个页面再测一次。</p><button class="main" id="start">开始第一轮</button>
+</div></div>
+<div class="flex"><div id="dots" aria-hidden="true"></div><button id="undo" disabled>撤销上点</button></div>
+<div id="tapmsg" aria-live="polite">测试期间请保持窗口大小、位置和网页缩放不变。</div>
+</div>
+<aside><div class="hero"><h3>本轮结果</h3><div class="stats"><div><strong id="rate">—</strong><span class="sub">命中率</span></div><div><strong id="error">—</strong><span class="sub">平均偏差 / px</span></div></div></div>
+<div class="box"><h3>按钮直径</h3><div id="sizes" class="pills"><button data-size="16" aria-pressed="false">16 px</button><button data-size="24" aria-pressed="true">24 px</button><button data-size="32" aria-pressed="false">32 px</button></div>
+<p class="sub" id="sizeNote">只计算深绿色圆内的点击。单位为网页像素。开始后锁定大小。</p></div>
+<div class="box"><h3>前后对比</h3><table><thead><tr><th>轮次</th><th>命中</th><th>偏差</th><th>最远</th></tr></thead><tbody>
+<tr><td>校准前</td><td id="n0">—</td><td id="a0">—</td><td id="m0">—</td></tr>
+<tr><td>校准后</td><td id="n1">—</td><td id="a1">—</td><td id="m1">—</td></tr></tbody></table>
+<p id="result" aria-live="polite">先用未校准的设置测第一轮。两轮数据在这里对比。</p>
+<button id="erase" class="quiet">清空两轮，重新测试</button>
+</div></aside>
+</section>
+<section id="swipe" class="stage" hidden>
+<div class="box left"><div class="head"><h2>用一根手指上下滑动</h2><span class="num" id="progress">0%</span></div>
+<div class="track"><i id="bar"></i></div><div id="list" tabindex="0" aria-label="单指滚动测试列表"></div></div>
+<aside><div class="hero"><h3>滑动时有没有误点？</h3><div class="stats"><div><strong id="accidental">0</strong><span class="sub">列表收到的点击次数</span></div></div></div>
+<div class="box explain"><h3>怎样判断</h3><p>在左侧列表内直接向上滑到末尾，再往回滑。只滚动不点击时，点击计数应保持为 0。</p><p>点一下某行，确认它能正常计数。按住约 0.33 秒再移动会切换为拖拽。</p>
+<p>轻点变成滚动时，把控制台里的防抖范围增加 0.5 mm。如果滑动难触发，就往回调一格。</p><p><button id="restartSwipe">回到开头并清零</button></p></div></aside>
+</section>
+<section id="type" class="stage" hidden>
+<div class="box left"><div class="head"><h2>点输入框，再打开浮动键盘</h2></div>
+<textarea id="sample" placeholder="可以试着输入　你好 Surface 123！" maxlength="256" aria-label="键盘试打区域" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="off"></textarea>
+<div class="actions"><p class="sub" id="focus">输入框还没获得焦点</p><button id="wipe">清空文字</button></div>
+<div class="check"><div><span>1</span>先用拼音打「你好」，选词后切换到英文。</div><div><span>2</span>点一下 ⇧，再打 s，试一下大写和数字。</div><div><span>3</span>左右移动光标，按退格键，再收起键盘。</div></div></div>
+<aside><div class="hero"><h3>输入框</h3><div class="stats"><div><strong id="typed">0</strong><span class="sub">字符数</span></div></div></div>
+<div class="box explain"><h3>只用测试文字</h3><p>如果点击键盘后焦点仍在输入框，文字应出现在这里。开启辅助功能权限后再试。</p><p>不要输入账号、密码或其他私人内容。离开这页时自动清空试打文字。</p></div></aside>
+</section>
+<p class="foot">离线自测　·　不联网，不写文件，不改驱动。使用浏览器收到的点击和滚动事件，无法区分鼠标与屏幕触摸。刷新即清空。</p>
+</main>
+<script>
+'use strict';
+const q=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),by=n=>document.getElementById(n);
+const points=[[.2,.25],[.71,.76],[.55,.4],[.35,.77],[.9,.14],[.12,.61],[.61,.15],[.46,.56],[.8,.52],[.27,.13],[.89,.83],[.13,.86]];
+let diameter=24,active=false,scores=[null,null],pass=0,shots=[],shape='',last=-Infinity;
+const view=by('field'),target=by('target'),marker=by('marker'),intro=by('welcome');
+const baseline=()=>[view.clientWidth,view.clientHeight,window.devicePixelRatio,Math.round(window.visualViewport?.scale*100||100)].join('-');
+function show(i){by('count').textContent=i+' / '+points.length;by('round').textContent=pass?'校准后':'校准前';
+ by('undo').disabled=!active||!i;
+ by('dots').replaceChildren(...points.map((_,j)=>{const el=document.createElement('i');el.className=j<i?shots[j].ok?'hit':'miss':j===i&&active?'now':'';return el}));
+ all('#sizes button').forEach(n=>{n.disabled=active||!!scores[0];n.setAttribute('aria-pressed',String(+n.dataset.size===diameter))});
+ if(active){const [x,y]=points[i];Object.assign(target.style,{left:x*100+'%',top:y*100+'%',width:diameter+'px',height:diameter+'px'});}
+ target.hidden=!active;intro.hidden=active;view.classList.toggle('live',active);
+ const a=stats(shots);by('rate').textContent=a?a.rate+'%':'—';by('error').textContent=a?a.avg.toFixed(1):'—';
+ for(let k=0;k<2;k++){let v=scores[k];by('n'+k).textContent=v?v.hit+'/12':'—';by('a'+k).textContent=v?v.avg.toFixed(1):'—';by('m'+k).textContent=v?v.max.toFixed(1):'—'}
+}
+function stats(items){if(!items.length)return null;const hit=items.filter(n=>n.ok).length;return{hit,rate:Math.round(100*hit/items.length),avg:items.reduce((n,u)=>n+u.d,0)/items.length,max:Math.max(...items.map(v=>v.d))}}
+function clearTap(msg){pass=0;scores=[null,null];active=false;shots=[];marker.hidden=true;shape='';
+ by('intro').textContent='小按钮能一次点准吗？';by('start').textContent='开始第一轮';by('help').textContent='用同一根手指依次轻点 12 个圆心。去控制台做九点校准后，回到这个页面再测一次。';by('tapmsg').textContent=msg||'测试期间请保持窗口大小、位置和网页缩放不变。';by('result').textContent='先用未校准的设置测第一轮。两轮数据在这里对比。';show(0)}
+function done(){
+ active=false;marker.hidden=true;scores[pass]=stats(shots);show(shots.length);
+ if(!pass){by('intro').textContent='第一轮完成';by('help').textContent='保留这个页面。完成控制台的九点校准并应用后，回来按下方按钮。';by('start').textContent='已完成校准，开始复测';by('result').textContent='下轮沿用相同的圆心位置与按钮直径。'}
+ else{const a=scores[0],b=scores[1],change=a.avg-b.avg,extra=b.hit-a.hit;
+ by('intro').textContent=extra>0?'多点中了 '+extra+' 个':extra<0?'少点中了 '+(-extra)+' 个':'两轮命中数相同';
+ by('help').textContent='两轮均为 12 个位置。可以用更小的目标再试，或在控制台撤销上次校准。';by('start').textContent='再测校准后';
+ by('result').textContent='平均偏差'+(Math.abs(change)<.05?'基本相同。':(change>0?'减小 ':'增加 ')+Math.abs(change).toFixed(1)+' px。')+(extra<0||change<-.3?'建议再测一次。':'也试试真实的小按钮。')}
+ by('tapmsg').textContent='本轮命中 '+scores[pass].hit+' / 12，最大偏差 '+scores[pass].max.toFixed(1)+' px。';
+}
+function resized(){if(shape&&!by('tap').hidden&&shape!==baseline()&&(!scores[1]||active))clearTap('窗口尺寸或缩放发生变化，已清空未完成的对比。')}
+by('start').onclick=e=>{
+ e.stopPropagation();
+ if(shape&&shape!==baseline()){clearTap('页面尺寸已变，请按新的尺寸重测。');return}
+ pass=scores[0]?1:0;active=true;last=performance.now()-100;scores[pass]=null;shots=[];marker.hidden=true;show(0);
+ by('result').textContent='点按时用平时的手指角度，尽量保持坐姿不变。';by('tapmsg').textContent='轻点深绿色圆心。空白处点偏也会计入。';
+ view.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});shape=baseline()
+};
+view.addEventListener('click',e=>{
+ if(!active||e.button!==0||e.target!==view||performance.now()-last<170)return;
+ resized();if(!active)return;last=performance.now();
+ const b=target.getBoundingClientRect(),r=view.getBoundingClientRect(),x=e.clientX-(b.x+b.width/2),y=e.clientY-(b.y+b.height/2),d=Math.hypot(x,y),ok=d<=diameter/2;
+ marker.hidden=false;marker.classList.toggle('good',ok);marker.style.left=e.clientX-r.x-view.clientLeft+'px';marker.style.top=e.clientY-r.y-view.clientTop+'px';
+ shots.push({d,ok});
+ by('tapmsg').textContent=(ok?'命中':'未命中')+' · 距圆心 '+d.toFixed(1)+' px。'+(ok?'':'可用「撤销上点」忽略误操作。');
+ if(shots.length===points.length)done();else show(shots.length)
+});
+by('undo').onclick=()=>{if(active&&shots.length){shots.pop();marker.hidden=true;show(shots.length);by('tapmsg').textContent='已撤销，请重新轻点一次。'}};
+by('erase').onclick=()=>clearTap();
+all('#sizes button').forEach(b=>b.onclick=()=>{if(!active&&!scores[0]){diameter=+b.dataset.size;show(0)}});
+const list=by('list');
+let clicks=0;
+const labels=[['从这里开始','手指按下后直接向上滑动。'],['慢慢滑动','观察小幅滚动有没有跳动。'],['快速滑动','看看有没有误触某一行。'],['画一点弧线','留意页面是否左右晃动。'],['中途停下','抬起手指，确认没有额外点击。'],['向下滑一小段','确认反方向也能正常滚动。'],['换到屏幕另一侧','试试左右两边的手感。'],['继续向上滑动','留意数字有没有改变。'],['试试双指','检查双指滚动是否正常。'],['再用单指','等两根手指都离开屏幕后再试。'],['最后一段','可以用一个短滑动到达末尾。'],['到达末尾','向下滑回顶部，再看点击计数。']];
+labels.forEach(([a,b],i)=>{const el=document.createElement('button');el.className='testrow';el.innerHTML='<em>'+String(i+1).padStart(2,'0')+'</em><span><b>'+a+'</b><small>'+b+'</small></span>';el.onclick=()=>by('accidental').textContent=String(++clicks);list.append(el)});
+function progress(){let n=Math.min(100,Math.max(0,Math.round(list.scrollTop*100/Math.max(1,list.scrollHeight-list.clientHeight))));by('bar').style.width=by('progress').textContent=n+'%'}
+list.onscroll=progress;by('restartSwipe').onclick=()=>{clicks=0;by('accidental').textContent='0';list.scrollTop=0;progress()};
+const field=by('sample');
+function wipe(){field.value='';by('typed').textContent='0'}
+field.addEventListener('input',()=>by('typed').textContent=String([...field.value].length));
+field.onfocus=()=>by('focus').textContent='输入框已有焦点，可以试打';field.onblur=()=>by('focus').textContent='输入框还没获得焦点';
+by('wipe').onclick=()=>{wipe();field.focus()};
+window.addEventListener('pagehide',wipe);window.addEventListener('pageshow',wipe);
+all('nav button').forEach(b=>b.onclick=()=>{
+ const name=b.dataset.page;
+ all('nav button').forEach(k=>k.setAttribute('aria-pressed',String(k===b)));all('.stage').forEach(s=>s.hidden=s.id!==name);
+ if(name!=='type')wipe();if(name==='tap')resized();if(name==='swipe')progress();
+});
+window.addEventListener('resize',resized);clearTap()
+</script></body></html>

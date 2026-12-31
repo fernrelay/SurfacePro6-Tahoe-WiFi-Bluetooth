@@ -35,10 +35,18 @@ Further reading on the system Wi-Fi interface · 系统无线接口的背景资�
 - [tpoechtrager/cctools-port · e79d784d6](https://github.com/tpoechtrager/cctools-port/tree/e79d784d667816e4b15a0abd78828f9abb0a0b99) supplies the Mach-O linker sources. [LLVM/Clang](https://llvm.org/) and libraries come from the [Ubuntu archive](https://archive.ubuntu.com/ubuntu/). [GNU GCC](https://gcc.gnu.org/) runs the host-side test harnesses.
 - [sources.lock.json](sources.lock.json) records exact URLs and SHA-256 values. 该清单固定构建所用的源码和工具包版本。SDK、编译器和链接器沿用各自许可。
 
+## P1 · Touch, power, control app and USB kit / 触屏、电源、控制台及公开引导
+
+See the [component-by-component notices](panel/NOTICES.md) for BigSurface, BigSurfaceHIDDriver, VoodooInput, VoodooGPIO, VoodooSerial, OpenCore, BrightnessKeys, the other kexts and the Linux profile reference. [P1 source inputs](panel/drivers/inputs.lock.json) and [upstream release hashes](panel/template/releases.lock.json) identify the exact versions. The [P1 release](https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/tag/p1) provides the original P1.1 fallback app, P1.1.1, and corresponding source in addition to the public starter kit.
+
+特别感谢 Xiashangning 的 Surface 硬件驱动和 IPTSDaemon、Voodoo 项目的输入和总线驱动、Acidanthera 的 OpenCore 和兼容组件。项目新增 P1 的电池初始化修正、触控手势和校准、工作模式与机身电源键接口、Surface 控制台和公开版准备脚本。引导包采用独立 USB 端口表。原实测方案另用 USBToolBox、[SimpleHDA](https://github.com/laobamac/SimpleHDA) 等组件，公开包未附带这些项目。详见[分项来源与许可](panel/NOTICES.md)。
+
 ## Redistribution · 分发边界
 
-[GPL-2.0-only](LICENSE) applies to this project's patches and tools. The build preserves original notices and adds a dated modification notice to changed source files (eleven files in S2, twelve in S3 and six in S4, with overlap). The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
+[GPL-2.0-only](LICENSE) applies to the wireless patches and original build tools. The build preserves original notices and adds a dated modification notice to changed source files (eleven files in S2, twelve in S3 and six in S4, with overlap). The [AirportMarvell notice](notices/AirportMarvell.md) and [itlwm license](notices/itlwm-LICENSE.txt) are verbatim upstream documents. The source instructions inside the upstream notice describe its own release. For this port, use the revisions in the lock file.
 
-The public Git tree ships no firmware or compiled kernel extension. A **local build embeds unmodified firmware** for Marvell silicon. Keep its notice and disclaimer with any permitted redistribution and respect the separate terms. Anyone redistributing compiled GPL-covered code should also provide the complete corresponding source and necessary scripts under the applicable license.
+The public Git tree ships no firmware or compiled kernel extension. The S4 kext inside the separate EFI release **embeds unmodified firmware** for Marvell silicon. Keep its notice and disclaimer with any permitted redistribution and respect the separate terms. Anyone redistributing compiled GPL-covered code should also provide the complete corresponding source and necessary scripts under the applicable license.
 
-本项目补丁和工具采用 GPL-2.0-only。构建时保留上游声明，在有改动的源码文件中附上作者和日期。上游原文的构建版本说明适用于其原版，复现本项目以本仓库清单为准。仓库不分发固件或驱动二进制。本地构建的驱动会嵌入未修改的 Marvell 固件。分发时请核对固件的独立条款，保留声明与免责声明，并遵守对应源码和构建脚本的分发要求。
+无线补丁和工具采用 GPL-2.0-only。构建时保留上游声明，在有改动的源码文件中附上作者和日期。Git 源码树不含驱动二进制或固件。单独发布的 EFI 压缩包中，S4 驱动内嵌未修改的 Marvell 固件，仅用于 Marvell 硬件。分发时应保留各项许可、声明及相应源码。
+
+P1 driver patch and Surface Control / P1 驱动补丁和控制台采用 [GPL-3.0-only](panel/LICENSE)。[P1 build and licensing details / 构建与许可](panel/README.md)。

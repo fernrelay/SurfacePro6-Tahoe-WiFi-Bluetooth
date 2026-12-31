@@ -1,0 +1,1361 @@
+--- /dev/null
++++ b/BigSurface/BigSurface/SurfaceSerialHub/PanelPower.hpp
+@@ -0,0 +1,126 @@
++// Fixed surface_aggregator TMP performance profile protocol, P1.
++// Independent state machine. Called only inside the serial hub's work loop gate.
++#ifndef SP6_PANEL_POWER_HPP
++#define SP6_PANEL_POWER_HPP
++namespace sp6 {
++enum Mode : unsigned { Query=0, Ordinary=1, Saver=2, Fast=4, Renew=5 };
++enum Step : unsigned { Rest=0, Read=1, Settle=2, Verify=3, Reverting=4 };
++enum Fault : unsigned { OK=0, Transport=1, Malformed=2, Mismatch=3, Offline=4, Expired=5, Unknown=6 };
++struct Power {
++    unsigned observed=0, original=0, target=0, command=0, ticket=0, changes=0;
++    Step phase=Rest;
++    Fault fault=OK;
++    bool altered=false, online=false;
++    unsigned short request=0;
++    unsigned long long last=0, deadline=0;
++    static bool legal(unsigned op) {
++        return op==Query || op==Ordinary || op==Saver || op==Fast || op==Renew;
++    }
++    static bool known(unsigned v) { return v>=1 && v<=4; }
++    static unsigned parse(const unsigned char* b, unsigned len) {
++        return b && len==8 && !b[1] && !b[2] && !b[3] && known(b[0]) ? b[0] : 0;
++    }
++    template<class Bus>
++    void done(Bus& bus, Fault f) {
++        phase=Rest; request=0; fault=f; deadline=0;
++        if(altered) {
++            deadline=bus.now()+60000;
++            bus.arm(60000);
++        } else bus.arm(0);
++        ++ticket; bus.publish();
++    }
++    template<class Bus>
++    void fail(Bus& bus, Fault f) {
++        request=0; observed=0;
++        if(altered && known(original) && phase!=Reverting) {
++            fault=f; target=original; phase=Reverting;
++            if(bus.write(original)) {
++                deadline=bus.now()+220; bus.arm(220); bus.publish(); return;
++            }
++        }
++        done(bus,f);
++    }
++    template<class Bus>
++    void ask(Bus& bus) {
++        request=bus.read();
++        if(!request) { fail(bus,Transport); return; }
++        deadline=bus.now()+650; bus.arm(650); bus.publish();
++    }
++    template<class Bus>
++    bool begin(Bus& bus, unsigned op) {
++        if(!online || !legal(op) || phase!=Rest) return false;
++        const auto t=bus.now();
++        if(op==Renew) {
++            if(!altered || !observed || observed!=target || fault!=OK) return false;
++            if(t>=deadline) return false;
++            deadline=t+60000; bus.arm(60000); return true;
++        }
++        if(op!=Ordinary && last && (t<last || t-last<350)) return false;
++        if(op==Ordinary && !altered && last && t-last<350) return false;
++        last=t;
++        command=op; target=0; fault=OK; phase=Read; ask(bus);
++        return true;
++    }
++    template<class Bus>
++    void reply(Bus& bus, unsigned short id, const unsigned char* bytes, unsigned len) {
++        if(!online || !request || request!=id) return;
++        request=0;
++        const unsigned value=parse(bytes,len);
++        if(!value) { fail(bus,Malformed); return; }
++        observed=value;
++        if(!original) original=value;
++        if(phase==Read) {
++            if(command==Query) {
++                if(value==original) altered=false;
++                if(altered) target=value;
++                done(bus,OK); return;
++            }
++            target=command==Ordinary?original:command;
++            if(target==value) {
++                altered=value!=original;
++                done(bus,OK); return;
++            }
++            if(!bus.write(target)) { fail(bus,Transport); return; }
++            ++changes; altered=true; observed=0; phase=Settle;
++            deadline=bus.now()+220; bus.arm(220); bus.publish();
++        } else if(phase==Verify || phase==Reverting) {
++            if(value==original) altered=false;
++            if(value!=target) {
++                if(phase==Reverting || !altered) done(bus,Mismatch);
++                else fail(bus,Mismatch);
++                return;
++            }
++            done(bus,phase==Reverting?fault:OK);
++        }
++    }
++    template<class Bus>
++    void fire(Bus& bus) {
++        if(!online || !deadline) return;
++        const auto t=bus.now();
++        if(t<deadline) { bus.arm((unsigned)(deadline-t)); return; }
++        if(phase==Rest) {
++            if(altered) fail(bus,Expired);
++            return;
++        }
++        if(phase==Settle) {phase=Verify; ask(bus); return;}
++        if(phase==Reverting && !request) { ask(bus); return; }
++        fail(bus,Transport);
++    }
++    template<class Bus>
++    void suspend(Bus& bus) {
++        if(!online) return;
++        request=0; bus.arm(0);
++        if(altered && known(original)) bus.write(original);
++        deadline=0; online=false; observed=0; phase=Rest;
++        last=0; target=0; fault=Offline;
++        bus.publish();
++    }
++    template<class Bus>
++    void resume(Bus& bus) {
++        online=true; fault=Unknown;
++        if(altered && original) begin(bus,Ordinary);
++        else bus.publish();
++    }
++};
++}
++#endif
+--- a/BigSurface/BigSurface/SurfaceSerialHub/SurfaceSerialHubDriver.hpp
++++ b/BigSurface/BigSurface/SurfaceSerialHub/SurfaceSerialHubDriver.hpp
+@@ -14,6 +14,8 @@
+ #include "../../../Dependencies/VoodooGPIO/VoodooGPIO/VoodooGPIO.hpp"
+ #include "../../../Dependencies/VoodooSerial/VoodooSerial/VoodooUART/VoodooUARTController.hpp"
+ #include "SerialProtocol.h"
++#include "PanelPower.hpp"
++#include <IOKit/IOLocks.h>
+ 
+ enum SurfaceSerialEventRegistryType {
+     SurfaceSerialEventHostManagedV1 = 0,
+@@ -51,6 +53,27 @@
+     OSDeclareDefaultStructors(SurfaceSerialHubDriver);
+     
+ public:
++    IOReturn setProperties(OSObject* props) override;
++ private:
++    struct ProfileBus {
++        SurfaceSerialHubDriver* hub;
++        unsigned long long now();
++        UInt16 read();
++        bool write(unsigned v);
++        void publish();
++        void arm(unsigned ms);
++    };
++    sp6::Power panelPower;
++    IOLock* panelLock=nullptr;
++    IOCommandGate* panelGate=nullptr;
++    IOTimerEventSource* panelClock=nullptr;
++    void panelStart();
++    void panelStop();
++    void panelTimer(IOTimerEventSource* sender);
++    IOReturn panelAction(unsigned* op);
++    void panelSleep(bool wake);
++ public:
++
+     UInt16 sendCommand(UInt8 tc, UInt8 tid, UInt8 iid, UInt8 cid, UInt8 *payload, UInt16 payload_len, bool seq);
+ 
+     IOReturn getResponse(UInt8 tc, UInt8 tid, UInt8 iid, UInt8 cid, UInt8 *payload, UInt16 payload_len, bool seq, UInt8 *buffer, UInt16 buffer_len);
+--- a/BigSurface/BigSurface/SurfaceSerialHub/SurfaceSerialHubDriver.cpp
++++ b/BigSurface/BigSurface/SurfaceSerialHub/SurfaceSerialHubDriver.cpp
+@@ -7,6 +7,8 @@
+ //
+ 
+ #include "SurfaceSerialHubDriver.hpp"
++#include <IOKit/IOUserClient.h>
++#include <mach/task.h>
+ #include "../../../Dependencies/VoodooSerial/VoodooSerial/ACPIParser/VoodooACPIResourcesParser.hpp"
+ #include "../SurfaceSerialHubDevices/SurfaceBatteryNub.hpp"
+ #include "../SurfaceSerialHubDevices/SurfaceHIDNub.hpp"
+@@ -205,6 +207,7 @@
+             sendACK(message->frame.seq_id);
+         case SSH_FRAME_TYPE_DATA_NSQ:
+             command = reinterpret_cast<SurfaceSerialCommand *>(rx_msg.cache+SSH_PAYLOAD_OFFSET);
++            if (message->frame.length < sizeof(SurfaceSerialCommand)) return kIOReturnError;
+             rx_data = command->data;
+             rx_data_len = message->frame.length - sizeof(SurfaceSerialCommand);
+             calc_crc = crc_ccitt_false(CRC_INITIAL, rx_msg.cache+SSH_PAYLOAD_OFFSET, message->frame.length);
+@@ -215,6 +218,14 @@
+                 return kIOReturnError;
+             }
+             if (command->request_id >= SSH_REQID_MIN) { // a message
++                if (panelPower.request && command->request_id==panelPower.request &&
++                    command->type==SSH_PAYLOAD_TYPE_COMMAND && command->target_id_in==SSH_TID_PRIMARY &&
++                    command->target_category==SSH_TC_TMP && command->instance_id==0 &&
++                    command->command_id==SSH_CID_TMP_GET_PERF) {
++                    ProfileBus bus={this};
++                    panelPower.reply(bus,command->request_id,rx_data,rx_data_len);
++                    break;
++                }
+                 qe_foreach_element_safe(req, &waiting_list, entry) {
+                     if (req->req_id == command->request_id) {
+                         found = true;
+@@ -318,13 +329,14 @@
+     
+     *(reinterpret_cast<UInt16 *>(cmd->data+payload_len)) = crc_ccitt_false(CRC_INITIAL, msg->payload, sizeof(SurfaceSerialCommand)+payload_len);
+     
++    const UInt16 assigned_id=cmd->request_id;
+     if (command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &SurfaceSerialHubDriver::sendCommandGated), buffer, &len, &seq) != kIOReturnSuccess) {
+         LOG("Sending command failed!");
+         delete[] buffer;
+         return 0;
+     }
+     
+-    return cmd->request_id;
++    return assigned_id;
+ }
+ 
+ IOReturn SurfaceSerialHubDriver::sendCommandGated(UInt8 *tx_buffer, UInt16 *len, bool *seq) {
+@@ -498,6 +510,7 @@
+     if (!super::init(properties))
+         return false;
+     
++    panelLock=IOLockAlloc();
+     memset(ring_buffer, 0, sizeof(ring_buffer));
+     memset(rx_msg.cache, 0, SSH_MSG_CACHE_SIZE);
+     rx_msg.pos = 0;
+@@ -520,16 +533,19 @@
+     if (!acpi_device)
+         return nullptr;
+     
++    provider->setProperty("SP6.B1.stage", "ACPI");
+     if (getDeviceResources() != kIOReturnSuccess) {
+         LOG("Could not parse ACPI resources!");
+         return nullptr;
+     }
+     
++    provider->setProperty("SP6.B1.stage", "GPIO");
+     gpio_controller = getGPIOController();
+     if (!gpio_controller) {
+         LOG("Could not find GPIO controller, exiting");
+         return nullptr;
+     }
++    provider->setProperty("SP6.B1.stage", "UART");
+     uart_controller = getUARTController();
+     if (!uart_controller) {
+         LOG("Could not find UART controller, exiting");
+@@ -542,6 +558,7 @@
+     for (int i=0; i < SSH_RING_BUFFER_SIZE; i++)
+         ring_buffer[i].buffer = new UInt8[fifo_size];
+     
++    provider->setProperty("SP6.B1.stage", "Found");
+     LOG("Surface Serial Hub found!");
+     return this;
+ }
+@@ -549,9 +566,11 @@
+ bool SurfaceSerialHubDriver::start(IOService *provider) {
+     UInt32 version;
+     UInt8 ret;
++    provider->setProperty("SP6.B1.stage", "Start");
+     if (!super::start(provider))
+         return false;
+     
++    provider->setProperty("SP6.B1.stage", "Loop");
+     work_loop = IOWorkLoop::workLoop();
+     if (!work_loop) {
+         LOG("Could not get work loop");
+@@ -581,6 +600,7 @@
+     }
+     work_loop->addEventSource(uart_interrupt);
+     uart_interrupt->enable();
++    provider->setProperty("SP6.B1.stage", "GPIOirq");
+     gpio_interrupt = IOInterruptEventSource::interruptEventSource(this, OSMemberFunctionCast(IOInterruptEventAction, this, &SurfaceSerialHubDriver::gpioWakeUp), this, 0);
+     if (!gpio_interrupt) {
+         LOG("Could not create gpio interrupt!");
+@@ -589,15 +609,18 @@
+     work_loop->addEventSource(gpio_interrupt);
+     gpio_interrupt->enable();
+     
++    provider->setProperty("SP6.B1.stage", "Connect");
+     if (uart_controller->requestConnect(this, OSMemberFunctionCast(VoodooUARTController::MessageHandler, this, &SurfaceSerialHubDriver::bufferReceived), baudrate, data_bits, stop_bits, parity, flow_control) != kIOReturnSuccess) {
+         LOG("Failed to connect to UART controller!");
+         goto exit;
+     }
+     
++    provider->setProperty("SP6.B1.stage", "SAM");
+     if (getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_VERSION, nullptr, 0, true, reinterpret_cast<UInt8 *>(&version), 4) != kIOReturnSuccess) {
+         LOG("Failed to get SAM version! UART probably misconfigured!");
+         goto exit_connected;
+     }
++    provider->setProperty("SP6.B1.stage", "Power");
+     LOG("SAM version %u.%u.%u", (version >> 24) & 0xff, (version >> 8) & 0xffff, version & 0xff);
+     
+     if (getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_D0_ENTRY, nullptr, 0, true, &ret, 1) != kIOReturnSuccess || ret != 0)
+@@ -609,6 +632,8 @@
+     uart_controller->joinPMtree(this);
+     registerPowerDriver(this, myIOPMPowerStates, kIOPMNumberPowerStates);
+     
++    provider->setProperty("SP6.B1.stage", "Ready");
++    panelStart();
+     registerService();
+     return true;
+     
+@@ -620,6 +645,7 @@
+ }
+ 
+ void SurfaceSerialHubDriver::stop(IOService *provider) {
++    panelStop();
+     UInt8 ret;
+     getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_DISPLAY_OFF, nullptr, 0, true, &ret, 1);
+     getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_D0_EXIT, nullptr, 0, true, &ret, 1);
+@@ -631,6 +657,7 @@
+ }
+ 
+ void SurfaceSerialHubDriver::free() {
++    if(panelLock) { IOLockFree(panelLock); panelLock=nullptr; }
+     super::free();
+ }
+ 
+@@ -668,6 +695,7 @@
+         return kIOReturnInvalid;
+     if (whichState == 0) {
+         if (awake) {
++            panelSleep(false);
+             UInt8 ret;
+             if (getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_DISPLAY_OFF, nullptr, 0, true, &ret, 1) != kIOReturnSuccess || ret != 0)
+                 DBG_LOG("Unexpected response from display-off notification");
+@@ -687,6 +715,7 @@
+                 DBG_LOG("Unexpected response from D0-entry notification, ret=%x", ret);
+             if (getResponse(SSH_TC_SAM, SSH_TID_PRIMARY, 0, SSH_CID_SAM_DISPLAY_ON, nullptr, 0, true, &ret, 1) != kIOReturnSuccess || ret != 0)
+                 DBG_LOG("Unexpected response from display-on notification, ret=%x", ret);
++            panelSleep(true);
+             DBG_LOG("Woke up");
+         }
+     }
+@@ -791,6 +820,11 @@
+ 
+ IOReturn SurfaceSerialHubDriver::getDeviceResources() {
+     VoodooACPIResourcesParser parser;
++    // VoodooSerial 1.2 only initializes found_i2c and found_gpio_interrupts.
++    // Always parse this provider's UART descriptor, even if the stack was reused.
++    parser.found_uart = false;
++    parser.found_gpio_io = false;
++    parser.uart_info = {};
+     OSObject *result = nullptr;
+     OSData *data = nullptr;
+     if (acpi_device->evaluateObject("_CRS", &result) != kIOReturnSuccess ||
+@@ -805,8 +839,10 @@
+     parser.parseACPIResources(crs, 0, length);
+     OSSafeReleaseNULL(data);
+     
+-    if (!parser.found_uart || !parser.found_gpio_interrupts)
++    if (!parser.found_uart || !parser.found_gpio_interrupts) {
++        acpi_device->setProperty("SP6.B1.stage", !parser.found_uart ? "UARTdesc" : "GPIOdesc");
+         return kIOReturnNoResources;
++    }
+     
+     DBG_LOG("Found valid UART bus and GPIO interrupt!");
+ //    LOG("resource_consumer %d", parser.uart_info.resource_consumer);
+@@ -826,6 +862,10 @@
+ //    LOG("cts_enabled %d", parser.uart_info.cts_enabled);
+ //    LOG("rts_enabled %d", parser.uart_info.rts_enabled);
+     
++    if (!parser.uart_info.baudrate) {
++        acpi_device->setProperty("SP6.B1.stage", "Baud");
++        return kIOReturnNoResources;
++    }
+     baudrate = parser.uart_info.baudrate;
+     data_bits = parser.uart_info.data_bits;
+     stop_bits = parser.uart_info.stop_bits;
+@@ -892,3 +932,100 @@
+ IOReturn SurfaceSerialHubDriver::unregisterInterrupt(int source) {
+     return gpio_controller->unregisterInterrupt(gpio_pin);
+ }
++
++// Only TMP GET_PERF and SET_PERF on the primary target. No raw command API.
++unsigned long long SurfaceSerialHubDriver::ProfileBus::now() {
++    AbsoluteTime t; UInt64 ns=0;
++    clock_get_uptime(&t); absolutetime_to_nanoseconds(t,&ns);
++    return ns/1000000ULL;
++}
++
++UInt16 SurfaceSerialHubDriver::ProfileBus::read() {
++    return hub->sendCommand(SSH_TC_TMP,SSH_TID_PRIMARY,0,SSH_CID_TMP_GET_PERF,nullptr,0,true);
++}
++
++bool SurfaceSerialHubDriver::ProfileBus::write(unsigned v) {
++    if(!sp6::Power::known(v)) return false;
++    UInt8 data[4]={static_cast<UInt8>(v),0,0,0};
++    return hub->sendCommand(SSH_TC_TMP,SSH_TID_PRIMARY,0,SSH_CID_TMP_SET_PERF,data,4,true)!=0;
++}
++
++void SurfaceSerialHubDriver::ProfileBus::arm(unsigned ms) {
++    if(hub->panelClock) {
++        hub->panelClock->cancelTimeout();
++        if(ms) hub->panelClock->setTimeoutMS(ms);
++    }
++}
++
++void SurfaceSerialHubDriver::ProfileBus::publish() {
++    const auto& p=hub->panelPower;
++    const UInt32 words[]={1U,p.original,p.observed,p.phase,p.fault,p.ticket,p.changes,
++                          p.online?1U:0U,p.altered?1U:0U,p.target};
++    hub->setProperty("SP6.P1.power",(void*)words,sizeof(words));
++}
++
++void SurfaceSerialHubDriver::panelTimer(IOTimerEventSource* sender) {
++    if(panelClock!=sender || !awake) return;
++    ProfileBus bus={this};
++    panelPower.fire(bus);
++}
++
++void SurfaceSerialHubDriver::panelStart() {
++    if(!panelLock || !command_gate || !work_loop || panelClock) return;
++    panelClock=IOTimerEventSource::timerEventSource(this,
++        OSMemberFunctionCast(IOTimerEventSource::Action,this,&SurfaceSerialHubDriver::panelTimer));
++    if(!panelClock) return;
++    if(work_loop->addEventSource(panelClock)!=kIOReturnSuccess) {
++        OSSafeReleaseNULL(panelClock); return;
++    }
++    panelClock->enable();
++    panelSleep(true);
++    IOLockLock(panelLock); panelGate=command_gate; IOLockUnlock(panelLock);
++}
++
++void SurfaceSerialHubDriver::panelStop() {
++    if(panelLock) {
++        IOLockLock(panelLock); panelGate=nullptr; IOLockUnlock(panelLock);
++    }
++    if(panelClock) {
++        panelSleep(false);
++        panelClock->disable(); panelClock->cancelTimeout();
++        work_loop->removeEventSource(panelClock);
++        OSSafeReleaseNULL(panelClock);
++    }
++}
++
++void SurfaceSerialHubDriver::panelSleep(bool wake) {
++    if(!command_gate || !panelClock) return;
++    unsigned op=wake?101:100;
++    command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action,this,&SurfaceSerialHubDriver::panelAction),&op);
++}
++
++IOReturn SurfaceSerialHubDriver::panelAction(unsigned* op) {
++    ProfileBus bus={this};
++    if(*op==100) { panelPower.suspend(bus); return kIOReturnSuccess; }
++    if(*op==101) { panelPower.resume(bus); return kIOReturnSuccess; }
++    if(!panelPower.online || !panelClock || !awake || isInactive()) return kIOReturnNotReady;
++    return panelPower.begin(bus,*op)?kIOReturnSuccess:kIOReturnBusy;
++}
++
++IOReturn SurfaceSerialHubDriver::setProperties(OSObject* props) {
++    OSDictionary* d=OSDynamicCast(OSDictionary,props);
++    if(!d || !d->getObject("SP6.P1.mode")) return super::setProperties(props);
++    if(IOUserClient::clientHasPrivilege(current_task(),"console")!=kIOReturnSuccess &&
++       IOUserClient::clientHasPrivilege(current_task(),kIOClientPrivilegeAdministrator)!=kIOReturnSuccess)
++        return kIOReturnNotPrivileged;
++    OSNumber* v=OSDynamicCast(OSNumber,d->getObject("SP6.P1.mode"));
++    if(d->getCount()!=1 || !v || v->unsigned64BitValue()>5 ||
++       !sp6::Power::legal(v->unsigned32BitValue())) return kIOReturnBadArgument;
++    if(!panelLock) return kIOReturnNotReady;
++    IOLockLock(panelLock);
++    IOCommandGate* gate=panelGate;
++    if(gate) gate->retain();
++    IOLockUnlock(panelLock);
++    if(!gate) return kIOReturnNotReady;
++    unsigned op=v->unsigned32BitValue();
++    IOReturn ret=gate->runAction(OSMemberFunctionCast(IOCommandGate::Action,this,&SurfaceSerialHubDriver::panelAction),&op);
++    gate->release();
++    return ret;
++}
+--- a/BigSurface/BigSurface/SurfaceBattery/SurfaceBatteryDriver.cpp
++++ b/BigSurface/BigSurface/SurfaceBattery/SurfaceBatteryDriver.cpp
+@@ -50,6 +50,7 @@
+         LOG("Failed to get battery connection status from SSH!");
+         bix_fail = true;
+         // It is impossible to occur unless the battery is not present
++        setProperty("SP6.B1.sample", "NoSTA");
+         bat_missing = true;
+         return;
+     }
+@@ -103,6 +104,7 @@
+             BatteryManager::getShared()->updateBatteryStatus(1, bst);
+         if (temp)
+             BatteryManager::getShared()->updateBatteryTemperature(1, temp);
++        setProperty("SP6.B1.sample", "BST");
+         BatteryManager::getShared()->informStatusChanged();
+     }
+ 
+@@ -135,6 +137,7 @@
+ 
+ void SurfaceBatteryDriver::pollBatteryStatus(IOTimerEventSource *sender) {
+     if (bat_missing) {
++        setProperty("SP6.B1.sample", "Fallback");
+         // Fake a 100% charging battery based on BIX from SP7.
+         
+         // -------- BIX --------
+@@ -366,26 +369,9 @@
+ }
+ 
+ IOReturn SurfaceBatteryDriver::setProperties(OSObject *props) {
+-    OSDictionary* dict = OSDynamicCast(OSDictionary, props);
+-    if (!dict)
+-        return kIOReturnError;
+-    
+-    OSCollectionIterator* i = OSCollectionIterator::withCollection(dict);
+-    if (i) {
+-        while (OSString* key = OSDynamicCast(OSString, i->getNextObject())) {
+-            if (key->isEqualTo("PerformanceMode")) {
+-                OSNumber *mode = OSDynamicCast(OSNumber, dict->getObject(key));
+-                if (mode) {
+-                    UInt32 m = mode->unsigned32BitValue();
+-                    LOG("Set performance mode to %d", m);
+-                    if (nub->setPerformanceMode(m) != kIOReturnSuccess)
+-                        LOG("Set performance mode failed!");
+-                }
+-            }
+-        }
+-        i->release();
+-    }
+-    return kIOReturnSuccess;
++    auto d=OSDynamicCast(OSDictionary,props);
++    if(d && d->getObject("PerformanceMode")) return kIOReturnUnsupported;
++    return super::setProperties(props);
+ }
+ 
+ IOReturn SurfaceBatteryDriver::setPowerState(unsigned long whichState, IOService *device) {
+@@ -394,6 +380,7 @@
+     if (whichState == 0) {
+         if (awake) {
+             awake = false;
++            setProperty("SP6.B1.sample", "Sleep");
+             bat_missing = false;
+             timer->cancelTimeout();
+             timer->disable();
+--- a/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDevice.hpp
++++ b/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDevice.hpp
+@@ -15,6 +15,7 @@
+     consumer_input csmrreport;
+ 
+ public:
++    IOReturn panelLockEvent(bool pressed);
+     IOReturn simulateKeyboardEvent(UInt32 usagePage, UInt32 usage, bool status);
+     
+     bool handleStart(IOService *provider) override;
+--- a/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDevice.cpp
++++ b/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDevice.cpp
+@@ -23,6 +23,11 @@
+     0x19, 0x00,       //   Usage Minimum........... (0)
+     0x29, 0xff,       //   Usage Maximum........... (255)
+     0x81, 0x00,       //   Input...................(Data, Array, Absolute)
++    0x85, 0x03,       // Report ID 3
++    0x0a, 0x9e, 0x01, // Consumer AL Terminal Lock or Screensaver
++    0x15, 0, 0x25, 1, // logical 0..1
++    0x75, 1, 0x95, 1, 0x81, 0x02, // one variable bit
++    0x75, 7, 0x95, 1, 0x81, 0x03, // padding
+     0xc0,             // End Collection
+ };
+ 
+@@ -96,3 +101,14 @@
+ OSNumber *SurfaceButtonDevice::newPrimaryUsageNumber() const {
+     return OSNumber::withNumber(kHIDUsage_Csmr_ConsumerControl, 32);
+ }
++
++// Keep the existing Consumer Control array (ID 2), including both volume keys.
++// Lock is 0x019E, so use an independent HID report with one bit.
++IOReturn SurfaceButtonDevice::panelLockEvent(bool pressed) {
++    UInt8 report[2]={3,static_cast<UInt8>(pressed?1:0)};
++    auto buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
++    if(!buffer) return kIOReturnNoMemory;
++    IOReturn r=handleReport(buffer,kIOHIDReportTypeInput,kIOHIDOptionsTypeNone);
++    buffer->release();
++    return r;
++}
+--- /dev/null
++++ b/BigSurface/BigSurface/SurfaceButton/LockKey.hpp
+@@ -0,0 +1,61 @@
++#ifndef SP6_LOCK_KEY_HPP
++#define SP6_LOCK_KEY_HPP
++namespace sp6 {
++// MSHW0040 pin 0x70 reports both edges. The GPIO state read is unreliable.
++// An even interrupt count can contain both edges of a single short tap.
++struct LockKey {
++    using Time=unsigned long long;
++    Time down=0,sent=0;
++    bool active=false;
++    unsigned irq=0,taps=0,holds=0;
++    void reset(){active=false;down=0;sent=0;}
++    bool press(unsigned count,Time now) {
++        if(!count)return false;
++        irq+=count;
++        if(sent && now>=sent && now-sent<260){ active=false; return false; }
++        if(active && (now<down || now-down>6000)) active=false;
++        if(!active && count%2) {down=now;active=true;return false;}
++        if(active && !(count%2))return false;
++        active=false;
++        if(count%2 && now-down>=900) {++holds;return false;}
++        if(count%2 && now-down<14)return false;
++        sent=now;++taps;
++        return true;
++    }
++};
++// Settle outstanding requests before switching on screen transitions.
++// A display wake takes precedence over a same-session lock event.
++struct Standby {
++    bool enabled=true, dim=false, sleeping=false, locked=false, lowered=false, returning=false;
++    unsigned restore=1;
++    bool want()const{return enabled&&(dim||locked);}
++    void sleepScreen(){dim=true;}
++    void lock(){locked=true;}
++    void wakeScreen(){dim=false;locked=false;}
++    void unlock(){locked=false;dim=false;}
++    void sleep(){sleeping=true;}
++    void wake(){sleeping=false;wakeScreen();}
++    void abandon(){lowered=false;returning=false;restore=1;}
++    unsigned next(unsigned base,unsigned observed,bool hotter,bool busy) {
++        if(busy||!base||!observed||sleeping)return 0;
++        if(want()){
++            if(observed==2) return 0;
++            if(!lowered) {
++                restore=observed==base?1:observed==4?4:1;
++                lowered=true;
++            }
++            returning=false;
++            return 2;
++        }
++        if(lowered) {
++            if(hotter && restore==4)restore=1;
++            if(observed==(restore==1?base:restore)){abandon();return 0;}
++            returning=true;
++            return restore;
++        }
++        if(hotter && observed==4 && observed!=base)return 1;
++        return 0;
++    }
++};
++}
++#endif
+--- a/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDriver.hpp
++++ b/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDriver.hpp
+@@ -15,6 +15,8 @@
+ #include "../../../Dependencies/VoodooSerial/VoodooSerial/ACPIParser/VoodooACPIResourcesParser.hpp"
+ #include "../helpers.hpp"
+ #include "SurfaceButtonDevice.hpp"
++#include "LockKey.hpp"
++#include <IOKit/IOTimerEventSource.h>
+ 
+ #define BTN_CNT 3
+ 
+@@ -42,6 +44,13 @@
+     UInt16  gpio_pin[BTN_CNT] = {0,0,0};
+     bool    awake {false};    
+     
++    sp6::LockKey panelKey;
++    IOTimerEventSource* panelUp=nullptr;
++    bool panelHeld=false;
++    void panelRelease(IOTimerEventSource* source);
++ public:
++    IOReturn setProperties(OSObject* props) override;
++ private:
+     void startInterrupt(int source);
+     
+     void stopInterrupt(int source);
+--- a/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDriver.cpp
++++ b/BigSurface/BigSurface/SurfaceButton/SurfaceButtonDriver.cpp
+@@ -7,6 +7,8 @@
+ //
+ 
+ #include "SurfaceButtonDriver.hpp"
++#include <IOKit/IOUserClient.h>
++#include <mach/task.h>
+ 
+ #define super IOService
+ OSDefineMetaClassAndStructors(SurfaceButtonDriver, IOService)
+@@ -82,8 +84,50 @@
+     }
+ }
+ 
++IOReturn SurfaceButtonDriver::setProperties(OSObject* props) {
++    auto d=OSDynamicCast(OSDictionary,props);
++    if(!d || !d->getObject("SP6.P1.lockKey"))return super::setProperties(props);
++    if(IOUserClient::clientHasPrivilege(current_task(),"console")!=kIOReturnSuccess &&
++       IOUserClient::clientHasPrivilege(current_task(),kIOClientPrivilegeAdministrator)!=kIOReturnSuccess)
++        return kIOReturnNotPrivileged;
++    auto n=OSDynamicCast(OSNumber,d->getObject("SP6.P1.lockKey"));
++    if(d->getCount()!=1 || !n || n->unsigned64BitValue()>1) return kIOReturnBadArgument;
++    return setProperty("SP6.P1.lockKey",n)?kIOReturnSuccess:kIOReturnNoMemory;
++}
++
++void SurfaceButtonDriver::panelRelease(IOTimerEventSource* source) {
++    if(source==panelUp && button_device && panelHeld) {
++        button_device->panelLockEvent(false);
++        panelHeld=false;
++    }
++}
+ void SurfaceButtonDriver::powerInterruptOccured(IOInterruptEventSource* src, int intCount) {
+-    response(POWER_BUTTON_IDX, intCount % 2);
++    if(!awake || !button_device || intCount<=0) return;
++    OSObject *v=copyProperty("SP6.P1.lockKey");
++    OSNumber *n=OSDynamicCast(OSNumber,v);
++    bool useLock=panelUp && n && n->unsigned32BitValue()==1;
++    OSSafeReleaseNULL(v);
++    if(!useLock) {
++        panelKey.reset();
++        response(POWER_BUTTON_IDX,intCount%2);return;
++    }
++    if(btn_status[POWER_BUTTON_IDX]) {
++        btn_status[POWER_BUTTON_IDX]=false;
++        button_device->simulateKeyboardEvent(kHIDPage_Consumer,kHIDUsage_Csmr_Power,false);
++    }
++    AbsoluteTime t;UInt64 ns;
++    clock_get_uptime(&t);absolutetime_to_nanoseconds(t,&ns);
++    bool tap=panelKey.press(static_cast<unsigned>(intCount),ns/1000000);
++    setProperty("SP6.P1.edges",panelKey.irq,32);
++    if(tap && !panelHeld) {
++        IOReturn r=button_device->panelLockEvent(true);
++        setProperty("SP6.P1.lockResult",static_cast<UInt32>(r),32);
++        if(r==kIOReturnSuccess) {
++            panelHeld=true;
++            if(panelUp->setTimeoutMS(44)!=kIOReturnSuccess) panelRelease(panelUp);
++            setProperty("SP6.P1.locks",panelKey.taps,32);
++        }
++    }
+ }
+ 
+ void SurfaceButtonDriver::volumeUpInterruptOccured(IOInterruptEventSource* src, int intCount) {
+@@ -170,6 +214,14 @@
+         goto exit;
+     }
+     
++    panelUp=IOTimerEventSource::timerEventSource(this,
++        OSMemberFunctionCast(IOTimerEventSource::Action,this,&SurfaceButtonDriver::panelRelease));
++    if(panelUp && work_loop->addEventSource(panelUp)!=kIOReturnSuccess) OSSafeReleaseNULL(panelUp);
++    if(panelUp) panelUp->enable();
++    setProperty("SP6.P1.lockKey",panelUp?1U:0U,32);
++    setProperty("SP6.P1.lockReady",panelUp?1U:0U,32);
++    setProperty("SP6.P1.edges",static_cast<unsigned long long>(panelKey.irq),32);
++    setProperty("SP6.P1.locks",static_cast<unsigned long long>(panelKey.taps),32);
+     PMinit();
+     acpi_device->joinPMtree(this);
+     registerPowerDriver(this, myIOPMPowerStates, kIOPMNumberPowerStates);
+@@ -194,6 +246,11 @@
+             stopInterrupt(POWER_BUTTON_IDX);
+             stopInterrupt(VOLUME_UP_BUTTON_IDX);
+             stopInterrupt(VOLUME_DOWN_BUTTON_IDX);
++            if(panelUp) {
++                panelUp->cancelTimeout();
++                panelRelease(panelUp);
++            }
++            panelKey.reset();
+             DBG_LOG("Going to sleep");
+             awake = false;
+         }
+@@ -263,6 +320,13 @@
+         work_loop->removeEventSource(interrupt_source[VOLUME_DOWN_BUTTON_IDX]);
+         OSSafeReleaseNULL(interrupt_source[VOLUME_DOWN_BUTTON_IDX]);
+     }
++    if(panelUp) {
++        panelUp->cancelTimeout();
++        panelUp->disable();
++        work_loop->removeEventSource(panelUp);
++        panelRelease(panelUp);
++        OSSafeReleaseNULL(panelUp);
++    }
+     OSSafeReleaseNULL(work_loop);
+     
+     OSSafeReleaseNULL(button_device);
+--- /dev/null
++++ b/Dependencies/BigSurfaceHIDDriver/BigSurfaceHIDDriver/HIDEventDriver/PanelTouch.hpp
+@@ -0,0 +1,170 @@
++// P1. Freestanding shared wire format and single-contact recognizer.
++// Surface Pro 6 3:2 panel. All arithmetic uses fixed-point display coordinates.
++#ifndef SP6_PANEL_TOUCH_HPP
++#define SP6_PANEL_TOUCH_HPP
++namespace sp6 {
++using U32 = unsigned int;
++using U64 = unsigned long long;
++struct Point { int x, y; };
++enum { Full=65535, Edge=5243, Middle=32768, Far=60292,
++       Magic=0x53503631, SingleScroll=1, Flip=2, RightClick=4, LockAxis=8 };
++struct Config {
++    U32 magic, flags, threshold, hold, speed;
++    Point offset[9];
++};
++static_assert(sizeof(Config) == 92, "P1 settings wire format changed");
++inline int cap(int x,int a,int b) { return x < a ? a : (x>b ? b:x); }
++inline int mag(int x) { return x<0?-x:x; }
++inline int maxOf(int x,int y) { return x>y?x:y; }
++inline Config defaults() {
++    return {Magic, SingleScroll | RightClick | LockAxis, 20, 330, 100, {}};
++}
++inline bool valid(const Config& c) {
++    if (c.magic != Magic || (c.flags & ~15U) || c.threshold<10 || c.threshold>45 ||
++        c.hold<200 || c.hold>600 || c.speed<35 || c.speed>200) return false;
++    for (auto p:c.offset)
++        if (p.x < -2400 || p.x > 2400 || p.y < -3600 || p.y > 3600) return false;
++    return true;
++}
++inline int node(int i) { return i==0?Edge:i==1?Middle:Far; }
++inline Point target(int n) { return {node(n%3),node(n/3)}; }
++inline int fraction(int v,int i) {
++    return cap((v-node(i))*4096 / (node(i+1)-node(i)),0,4096);
++}
++inline int blend(int a,int b,int t) {
++    int k=a*(4096-t)+b*t;
++    return (k+(k>=0?2048:-2048))/4096;
++}
++inline Point interp(Point a, Point b, int t) {
++    return {blend(a.x,b.x,t),blend(a.y,b.y,t)};
++}
++inline Point shifted(const Config& c, Point p) {
++    int i=p.x>Middle, j=p.y>Middle;
++    int k=i+3*j, x=fraction(p.x,i), y=fraction(p.y,j);
++    Point d=interp(interp(c.offset[k],c.offset[k+1],x),
++                   interp(c.offset[k+3],c.offset[k+4],x),y);
++    return {p.x+d.x,p.y+d.y};
++}
++inline Point fix(const Config& c, Point p) {
++    Point q=shifted(c,p);
++    return {cap(q.x,0,Full),cap(q.y,0,Full)};
++}
++inline Point unfix(const Config& c, Point q) {
++    // Used by the app at interior targets. Does not change live settings.
++    Point p=q;
++    for(int n=0;n<8;n++) {
++        Point v=shifted(c,p);
++        p={cap(p.x+q.x-v.x,0,Full),cap(p.y+q.y-v.y,0,Full)};
++    }
++    return p;
++}
++inline int axis(long long x,long long m) {
++    if (m<=0 || x<=0) return 0;
++    if (x>=m) return Full;
++    return (int)((x*Full + m/2)/m);
++}
++enum Kind { Hover, Down, Up, Menu, BeginScroll, Scroll, EndScroll };
++struct Action { Kind kind; int x, y; };
++struct Actions {
++    Action a[4];
++    int count;
++    void put(Kind k,Point p) { if(count<4) a[count++]={k,p.x,p.y}; }
++};
++class Finger {
++    enum State { Idle, Pending, Dragging, Scrolling, Suppressed };
++    State state=Idle;
++    U64 since=0, lastReport=0;
++    unsigned samples=0;
++    Point first={},tap={},last={},candidate={};
++    int lock=0;
++    bool over=false;
++    Config cfg={};
++    void scroll(Actions& o, Point p, bool start) {
++        // Axis 1 is vertical. One unit represents approx. ten logical pixels.
++        int dx=p.x-last.x, dy=p.y-last.y;
++        if(start && (cfg.flags&LockAxis)){
++            if(mag(dy)>3*mag(dx)) lock=1;
++            else if(3*mag(dx)>4*mag(dy)) lock=2;
++        }
++        int s=(cfg.flags&Flip) ? -(int)cfg.speed : (int)cfg.speed;
++        // A full traversal maps to 1368 x 912 points at the default scale.
++        int x=lock==1 ? 0 : (int)((long long)dx*1368*s/1000);
++        int y=lock==2 ? 0 : (int)((long long)dy*912*s/1000);
++        if(start || x || y) o.put(start?BeginScroll:Scroll,{x,y});
++        last=p;
++    }
++    void finish(Actions& o) {
++        if(state==Dragging) o.put(Up,last);
++        if(state==Scrolling) o.put(EndScroll,{0,0});
++    }
++public:
++    bool idle() const {return state==Idle;}
++    bool stale(U64 now) const {
++        return state!=Idle && (now<lastReport || now-lastReport>1500);
++    }
++    Actions cancel(bool suppress=false) {
++        Actions o={};
++        finish(o); state=suppress?Suppressed:Idle;
++        return o;
++    }
++    Actions lift(U64 now) {
++        Actions o={};
++        if(state==Pending && now>=since && !stale(now)) {
++            // A very fast, deliberate flick may have only one moving sample.
++            if(over && (cfg.flags&SingleScroll) && now-since<cfg.hold &&
++               maxOf(mag(candidate.x-first.x),mag(candidate.y-first.y)*2/3) > (int)cfg.threshold*40) {
++                state=Scrolling;
++                scroll(o,candidate,true);
++            } else if(now-since<12000) {
++                o.put(Hover,tap);
++                o.put((cfg.flags & RightClick) && now-since>=700 ? Menu:Down,tap);
++                o.put(Up,tap);
++            }
++        }
++        finish(o); state=Idle;
++        return o;
++    }
++    Actions update(Point raw, U64 now, const Config& c) {
++        Actions o={};
++        if(stale(now)) return cancel(true);
++        lastReport=now;
++        if(state==Suppressed) return o;
++        if(state==Idle) {
++            cfg=valid(c)?c:defaults();
++            tap=last=first=raw; samples=1; over=false;
++            since=now; lock=0; state=Pending;
++            o.put(Hover,first);
++            return o;
++        }
++        if(now<since) return cancel(true);
++        if(state==Scrolling) { scroll(o,raw,false); return o; }
++        if(state==Dragging) {
++            if(mag(raw.x-last.x)+mag(raw.y-last.y)>20) {
++                o.put(Down,raw); last=raw;
++            }
++            return o;
++        }
++        int dx=raw.x-first.x, dy=(raw.y-first.y)*2/3;
++        int r=(int)cfg.threshold*25; // 25 horizontal units per 0.1 mm
++        long long d=(long long)dx*dx+(long long)dy*dy;
++        if(d<=(long long)r*r) {
++            over=false;
++            // Average early stable contact samples. Never use the lift coordinates.
++            if(samples<7 && now-since<85 && d*4<=3LL*r*r) {
++                tap={(int)(tap.x*samples+raw.x)/(int)(samples+1),
++                     (int)(tap.y*samples+raw.y)/(int)(samples+1)};
++                samples++;
++            }
++            return o;
++        }
++        if(!over && d<4LL*r*r) { over=true; candidate=raw; return o; }
++        if(!(cfg.flags&SingleScroll) || now-since>=cfg.hold) {
++            state=Dragging; last=raw; o.put(Down,tap); o.put(Down,raw);
++        } else {
++            state=Scrolling; scroll(o,raw,true);
++        }
++        return o;
++    }
++};
++}
++#endif
+--- a/Dependencies/BigSurfaceHIDDriver/BigSurfaceHIDDriver/HIDEventDriver/SurfaceTouchscreenHIDEventDriver.hpp
++++ b/Dependencies/BigSurfaceHIDDriver/BigSurfaceHIDDriver/HIDEventDriver/SurfaceTouchscreenHIDEventDriver.hpp
+@@ -14,6 +14,7 @@
+ 
+ #include "VoodooI2CMultitouchHIDEventDriver.hpp"
+ 
++#include "PanelTouch.hpp"
+ #define RIGHT_CLICK_PRESS_RANGE 100     // in which range is considered a long press right click event
+ 
+ /* Implements an HID Event Driver for touchscreen devices as well as stylus input.
+@@ -48,44 +49,27 @@
+     bool checkStylus(AbsoluteTime timestamp, VoodooI2CMultitouchEvent event);
+ 
+  private:
+-    IOFramebuffer* active_framebuffer;
+-    UInt8 current_rotation;
++    IOFramebuffer* active_framebuffer=nullptr;
++    UInt8 current_rotation=0;
+     
+     UInt32 stylus_buttons = 0;
+     UInt32 barrel_switch_offset = 0;
+     UInt32 eraser_switch_offset = 0;
+     
+-    bool click_mask = false;
+-    
+-    UInt16 touch_start_x = 0;
+-    UInt16 touch_start_y = 0;
+-    
+-    bool should_consider_long_press = true;
+-    UInt16 long_press_x = 0;
+-    UInt16 long_press_y = 0;
+-    AbsoluteTime long_press_timeout = 0;
+-    
+-    AbsoluteTime click_start = 0;
+-    AbsoluteTime last_quick_click = 0;
+-    
+-    /* The transducer is checked for singletouch finger based operation and the pointer event dispatched. This function
+-     * also handles a long-press, right-click function.
+-     *
+-     * @timestamp The timestamp of the current event being processed
+-     *
+-     * @event The current event
+-     * @return `true` if we got a finger touch event, `false` otherwise
+-     */
+-    bool checkFingerTouch(AbsoluteTime timestamp, VoodooI2CMultitouchEvent event);
+-    
+-    /* Checks to see if the x and y coordinates need to be modified
+-     * to account for a rotation
+-     *
+-     * @x A pointer to the x coordinate
+-     * @y A pointer to the y coordinate
+-     *
+-     */
++    sp6::Finger panelFinger;
++    sp6::Config panelConfig=sp6::defaults();
++    UInt32 panelID=0, panelReport=0, panelTaps=0, panelDrags=0, panelScrolls=0;
++    bool panelMulti=false, panelPressed=false;
++    UInt8 panelRotation=0;
++    UInt8 panelDiscard=0;
++    void panelEmit(AbsoluteTime t,const sp6::Actions& out);
++    void panelRefresh();
++ public:
++    IOReturn setProperties(OSObject* props) override;
++    IOReturn setPowerState(unsigned long state, IOService* device) override;
++    void handleInterruptReport(AbsoluteTime timestamp, IOMemoryDescriptor* report, IOHIDReportType type, UInt32 report_id) override;
+ 
++ private:
+     void checkRotation(IOFixed* x, IOFixed* y);
+     
+     IOFramebuffer* getFramebuffer();
+--- a/Dependencies/BigSurfaceHIDDriver/BigSurfaceHIDDriver/HIDEventDriver/SurfaceTouchscreenHIDEventDriver.cpp
++++ b/Dependencies/BigSurfaceHIDDriver/BigSurfaceHIDDriver/HIDEventDriver/SurfaceTouchscreenHIDEventDriver.cpp
+@@ -11,126 +11,6 @@
+ #define super VoodooI2CMultitouchHIDEventDriver
+ OSDefineMetaClassAndStructors(SurfaceTouchscreenHIDEventDriver, VoodooI2CMultitouchHIDEventDriver);
+ 
+-UInt16 abs(SInt16 x) {
+-    if (x < 0)
+-        return x * -1;
+-    return x;
+-}
+-
+-// Override of VoodooI2CMultitouchHIDEventDriver
+-bool SurfaceTouchscreenHIDEventDriver::checkFingerTouch(AbsoluteTime timestamp, VoodooI2CMultitouchEvent event) {
+-    bool got_transducer = false;
+-    
+-    for (int index = 0; index < event.transducers->getCount(); index++) {
+-        VoodooI2CDigitiserTransducer* transducer = OSDynamicCast(VoodooI2CDigitiserTransducer, event.transducers->getObject(index));
+-        if (!transducer)
+-            return false;
+-
+-        if (transducer->type == kDigitiserTransducerFinger) {
+-            UInt16 value = transducer->tip_switch.value();
+-            UInt16 last_value = transducer->tip_switch.last.value;
+-            if (value || last_value) {
+-                got_transducer = true;
+-                
+-                // Convert logical coordinates to IOFixed and Scaled;
+-                IOFixed x = ((transducer->coordinates.x.value() * 1.0f) / transducer->logical_max_x) * 65535;
+-                IOFixed y = ((transducer->coordinates.y.value() * 1.0f) / transducer->logical_max_y) * 65535;
+-                
+-                checkRotation(&x, &y);
+-                
+-                // Double click routine
+-                if (!last_value) {  // touch starts
+-                    clock_get_uptime(&click_start);
+-                    touch_start_x = x;
+-                    touch_start_y = y;
+-                    
+-                    click_mask = false;
+-                    should_consider_long_press = true;
+-                    long_press_timeout = 0;
+-                }
+-                if (!value) {       // touch ends
+-                    AbsoluteTime click_end;
+-                    UInt64 nsecs;
+-                    clock_get_uptime(&click_end);
+-                    SUB_ABSOLUTETIME(&click_end, &click_start);
+-                    absolutetime_to_nanoseconds(click_end, &nsecs);
+-                    if (nsecs < 100000000) {    // < 100ms a quick click
+-                        clock_get_uptime(&click_end);
+-                        SUB_ABSOLUTETIME(&click_end, &last_quick_click);
+-                        absolutetime_to_nanoseconds(click_end, &nsecs);
+-                        if (nsecs < 200000000) {    // < 200ms between two quick clicks
+-                            
+-                            dispatchDigitizerEventWithTiltOrientation(timestamp, transducer->secondary_id, transducer->type, 0x1, 0x00, x, y);
+-                            
+-                            // double click event
+-                            dispatchDigitizerEventWithTiltOrientation(timestamp, transducer->secondary_id, transducer->type, 0x1, 0x01, x, y);
+-                            IOSleep(10);
+-                            dispatchDigitizerEventWithTiltOrientation(timestamp, transducer->secondary_id, transducer->type, 0x1, 0x00, x, y);
+-                            
+-                            IOSleep(50);
+-                            
+-                            dispatchDigitizerEventWithTiltOrientation(timestamp, transducer->secondary_id, transducer->type, 0x1, 0x01, x, y);
+-                            IOSleep(10);
+-                            // The second lift event will be executed below
+-                            
+-                            last_quick_click = 0;
+-                        } else
+-                            clock_get_uptime(&last_quick_click);
+-                    }
+-                }
+-                
+-                // Begin long press -> right click routine.
+-                // Increasing long_press_counter check will lengthen the time until execution.
+-                bool right_click = false;
+-                if (should_consider_long_press
+-                    && (abs(touch_start_x-x) > 2*RIGHT_CLICK_PRESS_RANGE
+-                        || abs(touch_start_y-y) > 2*RIGHT_CLICK_PRESS_RANGE))
+-                    should_consider_long_press = false;
+-                if (should_consider_long_press && !click_mask && value) {
+-                    if (long_press_timeout
+-                        && abs(long_press_x-x) < RIGHT_CLICK_PRESS_RANGE
+-                        && abs(long_press_y-y) < RIGHT_CLICK_PRESS_RANGE) {
+-                        AbsoluteTime cur_time;
+-                        clock_get_uptime(&cur_time);
+-                        if (cur_time > long_press_timeout) {
+-                            click_mask = true;
+-                            right_click = true;
+-                            
+-                            long_press_x = 0;
+-                            long_press_y = 0;
+-                        }
+-                    } else {
+-                        AbsoluteTime timeout;
+-                        nanoseconds_to_absolutetime(1000000000, &timeout);  // 1s
+-                        clock_get_uptime(&long_press_timeout);
+-                        ADD_ABSOLUTETIME(&long_press_timeout, &timeout);
+-                        
+-                        long_press_x = x;
+-                        long_press_y = y;
+-                    }
+-                }
+-                //  End long press -> right click routine.
+-                
+-                /* We need the first couple of single touch events to be in hover mode.
+-                 * In modes such as Mission Control, this allows us to select and drag
+-                 * windows vs just select and exit.
+-                 * We are mimicking a cursor being moved into position prior to executing a drag movement.
+-                 * There is little noticeable affect in other circumstances. */
+-                UInt32 buttons;
+-                if (right_click)
+-                    buttons = 0x02;
+-                else if (!last_value || click_mask)
+-                    buttons = 0x00;
+-                else
+-                    buttons = value;
+-                
+-                dispatchDigitizerEventWithTiltOrientation(timestamp, transducer->secondary_id, transducer->type, 0x1, buttons, x, y);
+-            }
+-        }
+-    }
+-    return got_transducer;
+-}
+-
+ void SurfaceTouchscreenHIDEventDriver::checkRotation(IOFixed* x, IOFixed* y) {
+     if (active_framebuffer) {
+         if (current_rotation & kIOFBSwapAxes) {
+@@ -152,13 +32,12 @@
+     for (int index = 0, count = event.transducers->getCount(); index < count; index++) {
+         VoodooI2CDigitiserTransducer* transducer = OSDynamicCast(VoodooI2CDigitiserTransducer, event.transducers->getObject(index));
+ 
+-        if (transducer->type == kDigitiserTransducerStylus && transducer->in_range) {
++        if (transducer && transducer->type == kDigitiserTransducerStylus && transducer->in_range) {
+             VoodooI2CDigitiserStylus* stylus = (VoodooI2CDigitiserStylus*)transducer;
+-            IOFixed x = ((stylus->coordinates.x.value() * 1.0f) / stylus->logical_max_x) * 65535;
+-            IOFixed y = ((stylus->coordinates.y.value() * 1.0f) / stylus->logical_max_y) * 65535;
+-            IOFixed z = ((stylus->coordinates.z.value() * 1.0f) / stylus->logical_max_z) * 65535;
+-            IOFixed stylus_pressure = ((stylus->tip_pressure.value() * 1.0f) /stylus->pressure_physical_max) * 65535;
+-            
++            IOFixed x=sp6::axis(stylus->coordinates.x.value(),stylus->logical_max_x);
++            IOFixed y=sp6::axis(stylus->coordinates.y.value(),stylus->logical_max_y);
++            IOFixed z=sp6::axis(stylus->coordinates.z.value(),stylus->logical_max_z);
++            IOFixed stylus_pressure=sp6::axis(stylus->tip_pressure.value(),stylus->pressure_physical_max);
+             checkRotation(&x, &y);
+             
+             if (stylus->barrel_switch.value() != 0x0 && stylus->barrel_switch.value() != 0x2 && (stylus->barrel_switch.value()-barrel_switch_offset) != 0x2)
+@@ -190,6 +69,7 @@
+     IOFramebuffer* framebuffer = NULL;
+     
+     OSDictionary *match = serviceMatching("IODisplay");
++    if(!match) return nullptr;
+     OSIterator *iterator = getMatchingServices(match);
+ 
+     if (iterator) {
+@@ -197,13 +77,15 @@
+         
+         if (display) {
+             IOLog("%s::Got active display\n", getName());
+-            IORegistryEntry *entry = display->getParentEntry(gIOServicePlane)->getParentEntry(gIOServicePlane);
++            IORegistryEntry *parent = display->getParentEntry(gIOServicePlane);
++            IORegistryEntry *entry = parent ? parent->getParentEntry(gIOServicePlane) : nullptr;
+             if (entry)
+                 framebuffer = reinterpret_cast<IOFramebuffer*>(entry->metaCast("IOFramebuffer"));
+             if (framebuffer)
+                 IOLog("%s::Got active framebuffer\n", getName());
+         }
+         
++        if(framebuffer) framebuffer->retain();
+         iterator->release();
+     }
+     
+@@ -211,35 +93,154 @@
+     return framebuffer;
+ }
+ 
+-void SurfaceTouchscreenHIDEventDriver::forwardReport(VoodooI2CMultitouchEvent event, AbsoluteTime timestamp) {
+-    if (!active_framebuffer)
+-        active_framebuffer = getFramebuffer();
+-
+-    if (active_framebuffer) {
+-        OSNumber* number = OSDynamicCast(OSNumber, active_framebuffer->getProperty(kIOFBTransformKey));
+-        current_rotation = number->unsigned8BitValue() / 0x10;
+-        if (multitouch_interface)
+-            multitouch_interface->setProperty(kIOFBTransformKey, current_rotation, 8);
+-    }
+-    
+-    if (event.contact_count > 0) {
+-        // Send multitouch information to the multitouch interface
+-        if (event.contact_count == 1 && (checkStylus(timestamp, event) || checkFingerTouch(timestamp, event)))
+-            return;
+-        if (multitouch_interface)
+-            multitouch_interface->handleInterruptReport(event, timestamp);
+-    }
++// Surface Pro 6 / P1. Keep the A1 HID ABI, authored stylus path and multitouch engine.
++#include <IOKit/IOUserClient.h>
++#include <mach/task.h>
++
++IOReturn SurfaceTouchscreenHIDEventDriver::setProperties(OSObject* props) {
++    OSDictionary* d=OSDynamicCast(OSDictionary,props);
++    if(!d || !d->getObject("SP6.P1.touch")) return super::setProperties(props);
++    if(IOUserClient::clientHasPrivilege(current_task(),"console")!=kIOReturnSuccess &&
++       IOUserClient::clientHasPrivilege(current_task(),kIOClientPrivilegeAdministrator)!=kIOReturnSuccess)
++        return kIOReturnNotPrivileged;
++    OSData* bytes=OSDynamicCast(OSData,d->getObject("SP6.P1.touch"));
++    sp6::Config c;
++    if(d->getCount()!=1 || !bytes || bytes->getLength()!=sizeof(c)) return kIOReturnBadArgument;
++    memcpy(&c,bytes->getBytesNoCopy(),sizeof(c));
++    if(!sp6::valid(c)) return kIOReturnBadArgument;
++    // Registry replacement is atomic. The next contact takes a complete snapshot.
++    return setProperty("SP6.P1.touch",bytes)?kIOReturnSuccess:kIOReturnNoMemory;
++}
++
++void SurfaceTouchscreenHIDEventDriver::panelRefresh() {
++    OSObject* obj=copyProperty("SP6.P1.touch");
++    OSData* bytes=OSDynamicCast(OSData,obj);
++    sp6::Config c;
++    if(bytes && bytes->getLength()==sizeof(c)) {
++        memcpy(&c,bytes->getBytesNoCopy(),sizeof(c));
++        if(sp6::valid(c)) panelConfig=c;
++    }
++    OSSafeReleaseNULL(obj);
++}
++
++void SurfaceTouchscreenHIDEventDriver::panelEmit(AbsoluteTime t,const sp6::Actions& out) {
++    for(int i=0;i<out.count;i++) {
++        const sp6::Action a=out.a[i];
++        if(a.kind>=sp6::BeginScroll) {
++            IOOptionBits flags=kHIDDispatchOptionScrollNoAcceleration;
++            flags |= a.kind==sp6::BeginScroll?kHIDDispatchOptionPhaseBegan:
++                     a.kind==sp6::Scroll?kHIDDispatchOptionPhaseChanged:kHIDDispatchOptionPhaseEnded;
++            dispatchScrollWheelEventWithFixed(t,a.y,a.x,0,flags);
++            if(a.kind==sp6::BeginScroll) setProperty("SP6.P1.scrolls",++panelScrolls,32);
++        } else {
++            UInt32 buttons=a.kind==sp6::Down?1U:a.kind==sp6::Menu?2U:0U;
++            if(buttons && !panelPressed) {
++                if(i+1<out.count && out.a[i+1].kind==sp6::Up)
++                    setProperty("SP6.P1.taps",++panelTaps,32);
++                else setProperty("SP6.P1.drags",++panelDrags,32);
++            }
++            panelPressed=buttons!=0;
++            dispatchDigitizerEventWithTiltOrientation(t,panelID,kDigitiserTransducerFinger,true,buttons,a.x,a.y);
++        }
++    }
++}
++
++IOReturn SurfaceTouchscreenHIDEventDriver::setPowerState(unsigned long state, IOService* device) {
++    // Only touch the recognizer on its input queue, never on the PM thread.
++    if(device==this && !state) __atomic_store_n(&panelDiscard,1,__ATOMIC_RELEASE);
++    return super::setPowerState(state,device);
++}
++
++void SurfaceTouchscreenHIDEventDriver::handleInterruptReport(AbsoluteTime timestamp, IOMemoryDescriptor* report, IOHIDReportType type, UInt32 report_id) {
++    panelReport=report_id;
++    super::handleInterruptReport(timestamp,report,type,report_id);
++}
++
++void SurfaceTouchscreenHIDEventDriver::forwardReport(VoodooI2CMultitouchEvent event, AbsoluteTime t) {
++    if(!event.transducers) return;
++    UInt64 ns=0;
++    absolutetime_to_nanoseconds(t,&ns);
++    if(__atomic_exchange_n(&panelDiscard,0,__ATOMIC_ACQ_REL) || panelFinger.stale(ns/1000000)) {
++        panelEmit(t,panelFinger.cancel());
++        if(panelMulti && multitouch_interface) {
++            auto ended=event;ended.contact_count=0;
++            multitouch_interface->handleInterruptReport(ended,t);
++        }
++        panelMulti=false;
++    }
++    if(!active_framebuffer) active_framebuffer=getFramebuffer();
++    if(active_framebuffer) {
++        OSObject* transform=active_framebuffer->copyProperty(kIOFBTransformKey);
++        OSNumber* number=OSDynamicCast(OSNumber,transform);
++        UInt8 r=number?(number->unsigned8BitValue()/0x10):0;
++        OSSafeReleaseNULL(transform);
++        if(current_rotation!=r) {
++            current_rotation=r;
++            if(multitouch_interface) multitouch_interface->setProperty(kIOFBTransformKey,r,8);
++        }
++    }
++    // The daemon emits distinct reports for stylus (0x50) and fingers (0x40).
++    if(panelReport==0x50) {
++        panelEmit(t,panelFinger.cancel());
++        if(panelMulti && multitouch_interface) {
++            event.contact_count=0;
++            multitouch_interface->handleInterruptReport(event,t);
++        }
++        panelMulti=false;
++        checkStylus(t,event);
++        return;
++    }
++    if(panelReport!=0x40 && panelReport!=0) {
++        checkStylus(t,event);
++        return;
++    }
++    // HID remembers the last non-zero count across reports. Read the current
++    // report's actual count so a final empty report releases a tap at its anchor.
++    unsigned declared=digitiser.contact_count?digitiser.contact_count->getValue():event.contact_count;
++    if(declared>10) { panelEmit(t,panelFinger.cancel(true)); return; }
++    unsigned active=0,slots=0;
++    VoodooI2CDigitiserTransducer* contact=nullptr;
++    for(unsigned i=0;i<event.transducers->getCount() && slots<declared;i++) {
++        auto tr=OSDynamicCast(VoodooI2CDigitiserTransducer,event.transducers->getObject(i));
++        if(!tr || tr->type!=kDigitiserTransducerFinger) continue;
++        ++slots;
++        if(tr->tip_switch.value()) { ++active; contact=tr; }
++    }
++    if(declared>=2 || panelMulti) {
++        panelEmit(t,panelFinger.cancel());
++        panelMulti=declared!=0;
++        event.contact_count=declared<2?0:declared;
++        if(multitouch_interface) multitouch_interface->handleInterruptReport(event,t);
++        return;
++    }
++    if(!declared) { panelEmit(t,panelFinger.lift(ns/1000000)); return; }
++    // An unstable sample may come through with touch=0 while count is still
++    // nonzero. Wait for a good sample or the final empty frame.
++    if(active!=1 || !contact || !contact->logical_max_x || !contact->logical_max_y) return;
++    if(panelFinger.idle()) {
++        panelRefresh();
++        panelID=contact->secondary_id;
++        panelRotation=current_rotation;
++    } else if(panelID!=contact->secondary_id || panelRotation!=current_rotation) {
++        panelEmit(t,panelFinger.cancel(true)); return;
++    }
++    IOFixed x=sp6::axis(contact->coordinates.x.value(),contact->logical_max_x);
++    IOFixed y=sp6::axis(contact->coordinates.y.value(),contact->logical_max_y);
++    checkRotation(&x,&y);
++    panelEmit(t,panelFinger.update(sp6::fix(panelConfig,{x,y}),ns/1000000,panelConfig));
+ }
+ 
+ bool SurfaceTouchscreenHIDEventDriver::handleStart(IOService* provider) {
+-    if (!super::handleStart(provider))
+-        return false;
+-    
+-    active_framebuffer = getFramebuffer();
+-    
++    if(!super::handleStart(provider)) return false;
++    active_framebuffer=getFramebuffer();
++    setProperty("SP6.P1.touchABI",1U,32);
++    setProperty("SP6.P1.touch",&panelConfig,sizeof(panelConfig));
+     return true;
+ }
+ 
+ void SurfaceTouchscreenHIDEventDriver::handleStop(IOService* provider) {
++    AbsoluteTime t; clock_get_uptime(&t);
++    panelEmit(t,panelFinger.cancel());
+     super::handleStop(provider);
+-}
++    OSSafeReleaseNULL(active_framebuffer);
++}

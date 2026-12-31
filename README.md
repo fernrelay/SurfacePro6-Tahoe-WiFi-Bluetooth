@@ -4,13 +4,33 @@
 
 **Use the built-in Wi-Fi and Bluetooth radios from the standard macOS menus.** On our Surface Pro 6 we joined a network from the menu bar, paired AirPods in System Settings, streamed video with audio over Bluetooth, and reconnected the earbuds after returning them to their case. This setup uses no external adapters or separate Wi-Fi app.
 
+## P1 update · USB starter EFI and Surface Control
+
+**[Download the EFI kit](https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/download/p1/SurfacePro6-EFI-P1-S4.zip)** · **[Surface Control P1.1.1](https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/download/p1/SurfaceControl-P1.1.1.dmg)** · [Install and roll back](docs/P1.md) · [All files and hashes](https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/tag/p1)
+
+| Starting point | What to update |
+| --- | --- |
+| First trial on an existing Tahoe installation | Get both files above. Extract the ZIP, read `START-HERE.txt`, prepare a local profile and boot a spare FAT32 USB. |
+| Working S4 | The wireless stack is unchanged. Boot the P1 drivers from USB to try the new touch, power and lock controls. |
+| P1 driver already connected | Only the DMG update is optional. Keep P1.1 if the keyboard works for you. [P1.1 fallback](https://github.com/fernrelay/SurfacePro6-Tahoe-WiFi-Bluetooth/releases/download/p1/SurfaceControl-P1.1.dmg) |
+
+- **Touch and Type Cover** — Nine-point calibration and four validation targets, steadier taps, single-finger scrolling and hold-to-drag. Touch requires a separate IPTSDaemon.
+- **Power and lock** — Normal, saver and performance with firmware readback. On AC or a rejected saver request, the app tries normal with a dimmer panel. P1.1 improves short-press lock, brightness restoration and shutdown.
+- **On-screen keyboard** — Chinese and English typing. P1.1.1 separates key posting from optional field recognition, moves permission setup to an explicit action and pauses during secure input.
+- **Evidence** — Internal P1 booted without USB. Small targets improved after calibration. We saw no accidental taps during single-finger scrolling. Lock, brightness restoration and shutdown worked with P1.1. The new P1.1.1 app and complete public EFI have only been verified offline.
+
+> [!IMPORTANT]
+> **Test on spare USB first.** The public kit uses a separate USB map, text picker and placeholder identity. It omits the personal EFI, internal installer and dedicated onboard audio driver. Keep your working boot path. See [hardware scope and limitations](docs/P1.md).
+
+## Built-in wireless results
+
 **[S4 field test](docs/S4.md) · Wi-Fi was stable during this run.** One Surface Pro 6 running macOS Tahoe 26.7.5 (25G450) booted S4 from USB. Over about 20 minutes, the driver handled one group key update, first observed at +327 s. We saw **zero disconnects, zero reconnects** and no interruption in use. Longer sessions and other access points still need testing.
 
 **Internal boot confirmed.** After removing the USB drive and starting from the internal disk, the tester confirmed the S4 marker, an automatic Wi-Fi connection and a new web page loading.
 
 **Known limits** · AirPods playback can cut out while Bluetooth settings are open. Leaving that pane restored sound on this machine. S4 changes Wi-Fi only and keeps the same Bluetooth setup. AirDrop, Handoff and iPhone Mirroring remain unsupported.
 
-The macOS interface uses community drivers. The Marvell 88W8897 runs [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) with Tahoe interfaces from [laobamac/itlwm](https://github.com/laobamac/itlwm). Bluetooth uses [Acidanthera BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2). This repository provides patches, build tools and setup guides. Start with your own working OpenCore configuration and USB map on a separate bootable USB copy.
+The macOS interface uses community drivers. The Marvell 88W8897 runs [Xiufeng-dev/AirportMarvell](https://github.com/Xiufeng-dev/AirportMarvell) with Tahoe interfaces from [laobamac/itlwm](https://github.com/laobamac/itlwm). Bluetooth uses [Acidanthera BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases/tag/2.7.2). For a wireless-only update, follow the [USB guide](docs/USB.md) using a copy of your own working configuration.
 
 > [!WARNING]
 > **S2 can disconnect repeatedly, roughly every two minutes on one Surface.** Wi-Fi stayed on and the problem continued with System Settings closed. Selecting the network again restored connectivity. Automatic reconnect at boot worked, but recovery after a drop was unreliable. [Measurements](docs/S2.md#disconnects) · [Recovery](docs/USB.md#if-something-goes-wrong).
@@ -31,7 +51,7 @@ The macOS interface uses community drivers. The Marvell 88W8897 runs [Xiufeng-de
 
 **Limits** — AirDrop and Handoff are unsupported. No `awdl0` interface appeared in the S2 check. This project does not enable iPhone Mirroring. Sleep/wake, sustained throughput, roaming, WPA3, enterprise networks and other OS builds remain unverified here. Kernel extensions can prevent startup. Keep a separate, tested way back into your system.
 
-## Build the tested S4 version
+## Optional wireless-only S4 build
 
 Use an **x86-64 Ubuntu 24.04** environment, including WSL 2. Use Python 3.11 or later. The package installation below is for the Linux build host only.
 
@@ -52,7 +72,7 @@ python3 build.py build --variant s4 --offline -j 4
 
 Pass `--variant s4` explicitly. Build the earlier version with `python3 build.py build --variant s3 --offline`. Omitting `--variant` still selects S2 for compatibility with existing scripts.
 
-## Try it on USB first
+## Testing a wireless-only change on USB
 
 1. Read the **[USB test and recovery guide](docs/USB.md)** before editing anything. Start with a working bootable USB copy and keep the internal EFI unchanged.
 2. Configure the new Wi-Fi bundle and upstream BlueToolFixup on the copy. Disable other drivers targeting the same radio. Compare the copy with `python3 tools/audit.py --variant s4 /path/to/EFI/OC` and run the matching `ocvalidate`.
@@ -64,4 +84,4 @@ The status tool prints counters and interface checks. It does not print network 
 
 The system-menu driver originated with **Xiufeng-dev**. The Tahoe interface builds on **laobamac** and **OpenIntelWireless**. **Acidanthera** supplies the Bluetooth compatibility plugin, Lilu and OpenCore. The [Surface Pro 6 work by stefanospin7](https://github.com/stefanospin7/surface-pro-6-hackintosh-tahoe) provided a working reference. See [all contributors, upstream revisions and redistribution terms](CREDITS.md).
 
-The patch and project tools use [GPL-2.0-only](LICENSE). Upstream components keep their own terms. The public tree contains source changes and documentation only. Firmware, compiled drivers, personal EFI files and device identities are excluded.
+The wireless patches and original build tools use [GPL-2.0-only](LICENSE). The P1 driver patch and Surface Control use [GPL-3.0-only](panel/LICENSE). Third-party components keep their own license terms. See [P1 component credits](panel/NOTICES.md) and [reproduction instructions](panel/README.md). The release excludes personal boot backups, device identities and recovery keys.
